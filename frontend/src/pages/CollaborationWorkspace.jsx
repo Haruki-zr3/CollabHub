@@ -1,15 +1,16 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { useAuth, authUserToStudent } from '../context/AuthContext';
 import { Avatar, AvatarGroup, Badge, Button, Card, ProgressBar, PriorityBadge, UnderlineTabs } from '../components/ui';
-import { ArrowLeft, Plus, Calendar, CheckCircle, MessageSquare, FileText, Activity, Settings, MoreHorizontal, GripVertical } from 'lucide-react';
+import { ArrowLeft, Plus, Calendar, CheckCircle, MessageSquare, FileText, Activity, MoreHorizontal } from 'lucide-react';
 import { apiRequest, withUserId } from '../api';
+import TaskFormModal from '../components/TaskFormModal';
 const columns = [
     { id: 'todo', label: 'To Do', color: 'text-slate-600', bg: 'bg-slate-100' },
     { id: 'in-progress', label: 'In Progress', color: 'text-indigo-700', bg: 'bg-indigo-100' },
     { id: 'review', label: 'Review', color: 'text-amber-700', bg: 'bg-amber-100' },
     { id: 'completed', label: 'Completed', color: 'text-emerald-700', bg: 'bg-emerald-100' },
 ];
-function KanbanCard({ task, onMove }) {
+function KanbanCard({ task, onMove, saving }) {
     const [menuOpen, setMenuOpen] = useState(false);
     const statuses = ['todo', 'in-progress', 'review', 'completed'];
     const currentIdx = statuses.indexOf(task.status);
@@ -17,7 +18,7 @@ function KanbanCard({ task, onMove }) {
       <div className="flex items-start justify-between gap-2 mb-2">
         <h4 className="text-sm font-semibold text-slate-900 leading-snug flex-1">{task.title}</h4>
         <div className="relative">
-          <button onClick={() => setMenuOpen(o => !o)} className="w-6 h-6 flex items-center justify-center text-slate-400 hover:text-slate-700 transition-colors rounded">
+          <button disabled={saving} onClick={() => setMenuOpen(o => !o)} className="w-6 h-6 flex items-center justify-center text-slate-400 hover:text-slate-700 transition-colors rounded disabled:opacity-50">
             <MoreHorizontal className="w-4 h-4"/>
           </button>
           {menuOpen && (<div className="absolute right-0 top-full mt-1 z-10 bg-white rounded-lg border border-slate-200 shadow-md min-w-[140px] py-1 text-sm">
@@ -39,8 +40,8 @@ function KanbanCard({ task, onMove }) {
 
       <div className="flex items-center justify-between">
         <div className="flex items-center gap-1.5">
-          <Avatar student={task.assignee} size="xs"/>
-          <span className="text-xs text-slate-500">{task.assignee.name.split(' ')[0]}</span>
+          {task.assignee && <Avatar student={task.assignee} size="xs"/>}
+          <span className="text-xs text-slate-500">{task.assignee?.name.split(' ')[0] || 'Unassigned'}</span>
         </div>
         <span className="text-xs text-slate-400 flex items-center gap-1">
           <Calendar className="w-3 h-3"/>
@@ -57,6 +58,11 @@ export default function CollaborationWorkspace({ navigate, context }) {
     const [tasks, setTasks] = useState([]);
     const [message, setMessage] = useState('');
     const [messages, setMessages] = useState([]);
+    const [taskError, setTaskError] = useState('');
+    const [savingTaskId, setSavingTaskId] = useState(null);
+    const [showAddTask, setShowAddTask] = useState(false);
+    const [newTaskStatus, setNewTaskStatus] = useState('todo');
+    const taskCollaborations = useMemo(() => collab ? [collab] : [], [collab]);
     useEffect(() => {
         if (!user || !context.collaborationId) return;
         Promise.all([
@@ -64,7 +70,10 @@ export default function CollaborationWorkspace({ navigate, context }) {
             apiRequest(withUserId('/tasks', user.id)),
         ]).then(([collaborations, allTasks]) => {
             const selected = collaborations.find(item => String(item.id) === String(context.collaborationId));
-            if (!selected) return;
+            if (!selected) {
+                setTaskError('This collaboration could not be found or you no longer have access to it.');
+                return;
+            }
             const lead = {
                 ...selected.lead,
                 initials: selected.lead.name.split(' ').map(name => name[0]).join('').slice(0, 2).toUpperCase(),
@@ -72,14 +81,14 @@ export default function CollaborationWorkspace({ navigate, context }) {
             };
             const collaborationTasks = allTasks
                 .filter(task => String(task.collaborationId) === String(selected.id))
-                .map(task => ({
+                .map(task => task.assignee ? {
                     ...task,
-                    assignee: task.assignee ? {
+                    assignee: {
                         ...task.assignee,
-                        initials: task.assignee.name.split(' ').map(name => name[0]).join('').slice(0, 2).toUpperCase(),
-                        avatarColor: '#0284C7',
-                    } : lead,
-                }));
+                        initials: task.assignee.initials || task.assignee.name.split(' ').map(name => name[0]).join('').slice(0, 2).toUpperCase(),
+                        avatarColor: task.assignee.avatarColor || '#0284C7',
+                    },
+                } : task);
             setCollab({
                 ...selected,
                 title: selected.problem.title,
@@ -94,10 +103,44 @@ export default function CollaborationWorkspace({ navigate, context }) {
         }).catch(() => {
             setCollab(null);
             setTasks([]);
+            setTaskError('Unable to load collaboration tasks. Please try again.');
         });
     }, [context.collaborationId, user]);
-    function moveTask(taskId, newStatus) {
-        setTasks(ts => ts.map(t => t.id === taskId ? { ...t, status: newStatus } : t));
+    async function moveTask(taskId, newStatus) {
+        setSavingTaskId(taskId);
+        setTaskError('');
+        try {
+            await apiRequest(withUserId(`/tasks/${taskId}`, user.id), {
+                method: 'PATCH',
+                body: JSON.stringify({ status: newStatus }),
+            });
+            const updatedTasks = tasks.map(task => task.id === taskId ? { ...task, status: newStatus } : task);
+            setTasks(updatedTasks);
+            const completed = updatedTasks.filter(task => task.status === 'completed').length;
+            setCollab(current => ({ ...current, progress: updatedTasks.length ? Math.round((completed / updatedTasks.length) * 100) : 0 }));
+        } catch (error) {
+            setTaskError(error.message);
+        } finally {
+            setSavingTaskId(null);
+        }
+    }
+    async function reloadTasks() {
+        try {
+            const allTasks = await apiRequest(withUserId('/tasks', user.id));
+            const collaborationTasks = allTasks.filter(task => String(task.collaborationId) === String(collab.id));
+            setTasks(collaborationTasks.map(task => task.assignee ? {
+                ...task,
+                assignee: {
+                    ...task.assignee,
+                    initials: task.assignee.initials || task.assignee.name.split(' ').map(name => name[0]).join('').slice(0, 2).toUpperCase(),
+                    avatarColor: task.assignee.avatarColor || '#0284C7',
+                },
+            } : task));
+            const completed = collaborationTasks.filter(task => task.status === 'completed').length;
+            setCollab(current => ({ ...current, progress: collaborationTasks.length ? Math.round((completed / collaborationTasks.length) * 100) : 0 }));
+        } catch (error) {
+            setTaskError(error.message);
+        }
     }
     function sendMessage() {
         if (!message.trim())
@@ -106,7 +149,10 @@ export default function CollaborationWorkspace({ navigate, context }) {
         setMessage('');
     }
     if (!collab) {
-        return <div className="p-6 text-center text-sm text-slate-500">Loading collaboration workspace…</div>;
+        return <div className="p-6 text-center text-sm text-slate-500">
+          {taskError || 'Loading collaboration workspace…'}
+          {taskError && <button onClick={() => navigate('my-collaborations')} className="ml-2 text-indigo-600 hover:underline">Back to collaborations</button>}
+        </div>;
     }
     const workspaceTabs = [
         { id: 'overview', label: 'Overview', icon: <Activity className="w-4 h-4"/> },
@@ -117,8 +163,8 @@ export default function CollaborationWorkspace({ navigate, context }) {
     ];
     const completedByMember = collab.members.map(m => ({
         member: m,
-        completed: tasks.filter(t => t.assignee.id === m.id && t.status === 'completed').length,
-        total: tasks.filter(t => t.assignee.id === m.id).length,
+        completed: tasks.filter(t => String(t.assignee?.id) === String(m.id) && t.status === 'completed').length,
+        total: tasks.filter(t => String(t.assignee?.id) === String(m.id)).length,
     }));
     return (<div className="flex flex-col h-[calc(100vh-64px)]">
       {/* Workspace header */}
@@ -152,7 +198,7 @@ export default function CollaborationWorkspace({ navigate, context }) {
                 Due {new Date(collab.deadline).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}
               </span>
             </div>
-            <Button size="sm" variant="outline" icon={<Plus className="w-4 h-4"/>}>
+            <Button size="sm" variant="outline" icon={<Plus className="w-4 h-4"/>} onClick={() => { setNewTaskStatus('todo'); setShowAddTask(true); }}>
               Add Task
             </Button>
           </div>
@@ -163,6 +209,7 @@ export default function CollaborationWorkspace({ navigate, context }) {
 
       {/* Content */}
       <div className="flex-1 overflow-auto bg-slate-50">
+        {taskError && <p role="alert" className="m-4 rounded-lg bg-red-50 px-4 py-3 text-sm text-red-700">{taskError}</p>}
         {tab === 'overview' && (<div className="p-6 max-w-5xl mx-auto space-y-5 fade-in">
             <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
               <Card className="lg:col-span-2">
@@ -230,12 +277,12 @@ export default function CollaborationWorkspace({ navigate, context }) {
                           {colTasks.length}
                         </span>
                       </div>
-                      <button className="w-6 h-6 flex items-center justify-center text-slate-400 hover:text-slate-700 transition-colors hover:bg-slate-100 rounded">
+                      <button onClick={() => { setNewTaskStatus(col.id); setShowAddTask(true); }} className="w-6 h-6 flex items-center justify-center text-slate-400 hover:text-slate-700 transition-colors hover:bg-slate-100 rounded">
                         <Plus className="w-4 h-4"/>
                       </button>
                     </div>
                     <div className="min-h-[200px]">
-                      {colTasks.map(task => (<KanbanCard key={task.id} task={task} onMove={moveTask}/>))}
+                      {colTasks.map(task => (<KanbanCard key={task.id} task={task} onMove={moveTask} saving={savingTaskId !== null}/>))}
                       {colTasks.length === 0 && (<div className="border-2 border-dashed border-slate-200 rounded-xl p-6 text-center">
                           <p className="text-xs text-slate-400">No tasks here</p>
                         </div>)}
@@ -329,5 +376,14 @@ export default function CollaborationWorkspace({ navigate, context }) {
             </Card>
           </div>)}
       </div>
+      <TaskFormModal
+        open={showAddTask}
+        onClose={() => setShowAddTask(false)}
+        collaborations={taskCollaborations}
+        userId={user?.id}
+        initialCollaborationId={collab.id}
+        initialStatus={newTaskStatus}
+        onCreated={reloadTasks}
+      />
     </div>);
 }

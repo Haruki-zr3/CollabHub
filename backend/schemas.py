@@ -1,7 +1,7 @@
 from datetime import date
-from typing import Any
+from typing import Any, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 
 class RegisterRequest(BaseModel):
@@ -37,15 +37,23 @@ class CollaborationRequest(BaseModel):
 
 class TaskCreate(BaseModel):
     collaborationId: int
-    title: str
+    title: str = Field(min_length=1, max_length=255)
     description: str = ""
     assigneeId: int | None = None
-    priority: str = "medium"
+    priority: Literal["low", "medium", "high", "critical"] = "medium"
+    status: Literal["todo", "in-progress", "review", "completed"] = "todo"
     dueDate: date
+
+    @field_validator("title")
+    @classmethod
+    def title_must_not_be_blank(cls, value: str):
+        if not value.strip():
+            raise ValueError("Task title cannot be blank.")
+        return value.strip()
 
 
 class TaskUpdate(BaseModel):
-    status: str
+    status: Literal["todo", "in-progress", "review", "completed"]
 
 
 class UserUpdate(BaseModel):

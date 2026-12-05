@@ -220,7 +220,7 @@ export default function Dashboard({ navigate }) {
                     <span className={`text-xs font-medium capitalize ${taskStatusColors[task.status]}`}>
                       {task.status.replace('-', ' ')}
                     </span>
-                    <Avatar student={task.assignee} size="xs"/>
+                    {task.assignee && <Avatar student={task.assignee} size="xs"/>}
                   </div>
                 </div>))}
             </Card>)}
