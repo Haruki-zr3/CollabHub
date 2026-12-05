@@ -15,6 +15,7 @@ export default function ProblemDetails({ navigate, context }) {
     const [showModal, setShowModal] = useState(false);
     const [offerSent, setOfferSent] = useState(false);
     const [showSuccess, setShowSuccess] = useState(false);
+    const [collaborationId, setCollaborationId] = useState(null);
     // modal state
     const [helpMessage, setHelpMessage] = useState('');
     const [selectedSkills, setSelectedSkills] = useState([]);
@@ -30,7 +31,9 @@ export default function ProblemDetails({ navigate, context }) {
         apiRequest(`/collaborations/problems/${problem.id}/join?user_id=${user.id}`, {
             method: 'POST',
             body: JSON.stringify({ message: helpMessage }),
-        }).then(() => {
+        }).then(({ id, collaboratorsJoined }) => {
+            setCollaborationId(id);
+            setProblem(current => ({ ...current, collaboratorsJoined }));
             setOfferSent(true);
             setShowModal(false);
             setShowSuccess(true);
@@ -41,16 +44,16 @@ export default function ProblemDetails({ navigate, context }) {
         <div className="w-16 h-16 rounded-2xl bg-emerald-50 flex items-center justify-center mb-6">
           <CheckCircle className="w-8 h-8 text-emerald-500"/>
         </div>
-        <h2 className="text-2xl font-bold text-slate-900 font-display mb-2">Help offer sent!</h2>
+        <h2 className="text-2xl font-bold text-slate-900 font-display mb-2">You joined the workspace!</h2>
         <p className="text-slate-500 max-w-sm mb-8">
-          The problem owner has been notified. If they accept, you'll be added to the collaboration workspace.
+          You have been added to this collaboration workspace. The problem owner has been notified.
         </p>
         <div className="flex gap-3">
           <Button variant="outline" onClick={() => { setShowSuccess(false); navigate('discover'); }}>
             Browse More Problems
           </Button>
-          <Button onClick={() => navigate('my-collaborations')}>
-            View My Offers
+          <Button onClick={() => navigate('workspace', { collaborationId })}>
+            Open Workspace
           </Button>
         </div>
       </div>);
@@ -164,7 +167,7 @@ export default function ProblemDetails({ navigate, context }) {
                 </p>
                 {offerSent ? (<div className="flex items-center gap-2 text-sm text-emerald-700 bg-emerald-50 rounded-lg px-4 py-3">
                     <CheckCircle className="w-4 h-4 shrink-0"/>
-                    Offer sent — awaiting response
+                    Joined the workspace
                   </div>) : (<Button className="w-full" icon={<HandHelping className="w-4 h-4"/>} onClick={() => setShowModal(true)}>
                     I Can Help
                   </Button>)}

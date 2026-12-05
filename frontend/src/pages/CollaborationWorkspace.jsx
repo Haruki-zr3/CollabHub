@@ -87,7 +87,7 @@ export default function CollaborationWorkspace({ navigate, context }) {
                 deadline: selected.problem.deadline,
                 startDate: new Date().toISOString(),
                 lead,
-                members: [lead],
+                members: selected.members?.length ? selected.members : [lead],
                 recentActivity: [],
             });
             setTasks(collaborationTasks);
@@ -215,6 +215,7 @@ export default function CollaborationWorkspace({ navigate, context }) {
             })}
               </div>
             </Card>
+
           </div>)}
 
         {tab === 'tasks' && (<div className="p-6 fade-in">

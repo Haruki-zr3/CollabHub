@@ -1,7 +1,8 @@
-import React, { useState } from 'react';
-import { students } from '../data/mockData';
+import React, { useEffect, useState } from 'react';
+import { useAuth } from '../context/AuthContext';
 import { Avatar, Badge, Button, SearchInput, SkillTag, StatusDot } from '../components/ui';
 import { Filter, Star, CheckCircle, MessageSquare, Link2, GitBranch as GithubIcon } from 'lucide-react';
+import { apiRequest } from '../api';
 const allBranches = ['All Branches', 'Computer Science', 'Electronics & Communication', 'Mechanical Engineering', 'Data Science', 'Civil Engineering', 'Biotechnology'];
 const allYears = ['All Years', '1st Year', '2nd Year', '3rd Year', '4th Year', 'Postgraduate'];
 const allAvail = ['All', 'Available', 'Busy'];
@@ -67,7 +68,7 @@ function StudentCard({ student, navigate }) {
       <div className="flex items-center gap-2 mb-4">
         <StatusDot status={student.availability} showLabel/>
         <span className="text-xs text-slate-400">·</span>
-        <span className="text-xs text-slate-500">CGPA {student.cgpa.toFixed(1)}</span>
+        <span className="text-xs text-slate-500">CGPA {student.cgpa == null ? 'Not provided' : student.cgpa.toFixed(1)}</span>
         {student.github && (<>
             <span className="text-xs text-slate-400 ml-auto">·</span>
             <a href="#" className="text-slate-400 hover:text-slate-700 transition-colors"><GithubIcon className="w-3.5 h-3.5"/></a>
@@ -88,11 +89,30 @@ function StudentCard({ student, navigate }) {
     </div>);
 }
 export default function FindCollaborators({ navigate }) {
+    const { user } = useAuth();
+    const [students, setStudents] = useState([]);
+    const [loadError, setLoadError] = useState('');
     const [search, setSearch] = useState('');
     const [branch, setBranch] = useState('All Branches');
     const [year, setYear] = useState('All Years');
     const [avail, setAvail] = useState('All');
     const [sort, setSort] = useState('compatibility');
+    useEffect(() => {
+        apiRequest('/users')
+            .then(users => {
+                setStudents(users
+                    .filter(student => !user || String(student.id) !== String(user.id))
+                    .map(student => ({
+                        ...student,
+                        skills: student.skills || [],
+                        interests: student.interests || [],
+                        availability: student.availability || 'available',
+                        location: student.location || 'SMVDU',
+                        cgpa: student.cgpa,
+                    })));
+            })
+            .catch(err => setLoadError(err.message));
+    }, [user]);
     const filtered = students.filter(s => {
         if (search && !s.name.toLowerCase().includes(search.toLowerCase()) && !s.skills.some(sk => sk.toLowerCase().includes(search.toLowerCase())))
             return false;
@@ -103,6 +123,12 @@ export default function FindCollaborators({ navigate }) {
         if (avail !== 'All' && s.availability !== avail.toLowerCase())
             return false;
         return true;
+    }).sort((a, b) => {
+        if (sort === 'contributions')
+            return b.contributions - a.contributions;
+        if (sort === 'year')
+            return a.year - b.year;
+        return (b.compatibility || 0) - (a.compatibility || 0);
     });
     return (<div className="p-6 max-w-[1400px] mx-auto">
       {/* Filters */}
@@ -126,6 +152,7 @@ export default function FindCollaborators({ navigate }) {
         </div>
       </div>
 
+      {loadError && <p className="mb-5 rounded-lg bg-amber-50 px-4 py-3 text-sm text-amber-700">{loadError}</p>}
       <p className="text-sm text-slate-500 mb-5">{filtered.length} students found</p>
 
       {filtered.length === 0 ? (<div className="text-center py-20">

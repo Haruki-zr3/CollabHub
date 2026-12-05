@@ -3,33 +3,40 @@ import { useAuth } from '../context/AuthContext';
 import { Avatar, AvatarGroup, Badge, Button, Card, ProgressBar, Tabs } from '../components/ui';
 import { Calendar, CheckSquare, Users, ArrowRight, Plus, Zap, Clock } from 'lucide-react';
 import { apiRequest, withUserId } from '../api';
-const completed = [
-    { id: 'cc1', title: 'Campus Lost & Found Web App', description: 'A full-stack web app for reporting and finding lost items on campus.', branch: 'CS', members: 3, completedDate: 'Oct 2026', contributions: 12, role: 'Lead Developer' },
-    { id: 'cc2', title: 'NLP Sentiment Analysis on Student Reviews', description: 'Analyzed 5,000+ student course reviews using BERT for sentiment classification.', branch: 'CS × Data Science', members: 2, completedDate: 'Aug 2026', contributions: 9, role: 'ML Engineer' },
-    { id: 'cc3', title: 'Smart Attendance System with Face Recognition', description: 'Raspberry Pi-based attendance system using face recognition for classroom automation.', branch: 'CS × ECE', members: 4, completedDate: 'Jun 2026', contributions: 15, role: 'Backend Engineer' },
-];
 export default function MyCollaborations({ navigate }) {
     const { user } = useAuth();
     const [tab, setTab] = useState('active');
     const [collaborationList, setCollaborationList] = useState([]);
+    const [taskList, setTaskList] = useState([]);
     const tabs = [
         { id: 'active', label: 'Active', count: collaborationList.filter(c => c.status === 'active').length },
-        { id: 'completed', label: 'Completed', count: 3 },
+        { id: 'completed', label: 'Completed', count: collaborationList.filter(c => c.status === 'completed').length },
         { id: 'paused', label: 'Paused', count: collaborationList.filter(c => c.status === 'paused').length },
     ];
     useEffect(() => {
-        if (user) apiRequest(withUserId('/collaborations', user.id)).then(data => {
-            setCollaborationList(data.map(item => ({
+        if (!user) return;
+        Promise.all([
+            apiRequest(withUserId('/collaborations', user.id)),
+            apiRequest(withUserId('/tasks', user.id)),
+        ]).then(([collaborationData, tasks]) => {
+            setCollaborationList(collaborationData.map(item => ({
                 ...item, title: item.problem.title, description: item.problem.description,
-                deadline: item.problem.deadline, lead: item.lead, members: item.members || [], tasks: [],
+                deadline: item.problem.deadline, lead: item.lead, members: item.members || [],
+                tasks: tasks.filter(task => String(task.collaborationId) === String(item.id)),
             })));
-        }).catch(() => {});
+            setTaskList(tasks);
+        }).catch(() => {
+            setCollaborationList([]);
+            setTaskList([]);
+        });
     }, [user]);
+    const completedCollaborations = collaborationList.filter(collab => collab.status === 'completed');
+    const completedTasks = taskList.filter(task => task.status === 'completed').length;
     return (<div className="p-6 max-w-[1200px] mx-auto space-y-6">
       {/* Header */}
       <div className="flex items-center justify-between">
         <div>
-          <p className="text-sm text-slate-500">{collaborationList.filter(item => item.status === 'active').length} active, 3 completed</p>
+          <p className="text-sm text-slate-500">{collaborationList.filter(item => item.status === 'active').length} active, {completedCollaborations.length} completed</p>
         </div>
         <Button size="sm" icon={<Plus className="w-4 h-4"/>} onClick={() => navigate('discover')}>
           Find a Problem
@@ -40,9 +47,9 @@ export default function MyCollaborations({ navigate }) {
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
         {[
             { label: 'Active Collaborations', value: collaborationList.filter(item => item.status === 'active').length, icon: <Users className="w-4 h-4"/>, color: 'bg-indigo-500' },
-            { label: 'Tasks Completed', value: 36, icon: <CheckSquare className="w-4 h-4"/>, color: 'bg-emerald-500' },
+            { label: 'Tasks Completed', value: completedTasks, icon: <CheckSquare className="w-4 h-4"/>, color: 'bg-emerald-500' },
             { label: 'Total Contributions', value: user?.contributions ?? 0, icon: <Zap className="w-4 h-4"/>, color: 'bg-amber-500' },
-            { label: 'Hours Contributed', value: '128h', icon: <Clock className="w-4 h-4"/>, color: 'bg-violet-500' },
+            { label: 'Hours Contributed', value: '—', icon: <Clock className="w-4 h-4"/>, color: 'bg-violet-500' },
         ].map(s => (<Card key={s.label} className="flex flex-col gap-3">
             <div className={`w-8 h-8 rounded-xl flex items-center justify-center ${s.color}`}>
               <span className="text-white w-4 h-4">{s.icon}</span>
@@ -121,20 +128,19 @@ export default function MyCollaborations({ navigate }) {
         </div>)}
 
       {tab === 'completed' && (<div className="space-y-4">
-          {completed.map(c => (<Card key={c.id} className="hover:shadow-sm transition-shadow">
+          {completedCollaborations.length === 0 ? (<div className="text-center py-20 text-slate-500">
+              <p className="font-medium text-slate-700">No completed collaborations</p>
+              <p className="text-sm mt-1">Completed collaborations will appear here.</p>
+            </div>) : completedCollaborations.map(collab => (<Card key={collab.id} className="hover:shadow-sm transition-shadow">
               <div className="flex items-start justify-between gap-4">
                 <div className="flex-1 min-w-0">
-                  <div className="flex items-center gap-2 mb-1.5">
-                    <Badge variant="slate" dot>Completed</Badge>
-                    <Badge variant="slate">{c.role}</Badge>
-                  </div>
-                  <h3 className="font-semibold text-slate-900 font-display mb-1">{c.title}</h3>
-                  <p className="text-sm text-slate-500">{c.description}</p>
+                  <Badge variant="slate" dot>Completed</Badge>
+                  <h3 className="font-semibold text-slate-900 font-display mt-1.5">{collab.title}</h3>
+                  <p className="text-sm text-slate-500">{collab.description}</p>
                 </div>
                 <div className="text-right shrink-0">
-                  <p className="text-sm font-semibold text-emerald-600">{c.contributions} contributions</p>
-                  <p className="text-xs text-slate-400 mt-0.5">Completed {c.completedDate}</p>
-                  <p className="text-xs text-slate-400">{c.members} members · {c.branch}</p>
+                  <p className="text-sm font-semibold text-emerald-600">{collab.tasks.filter(task => task.status === 'completed').length} tasks completed</p>
+                  <p className="text-xs text-slate-400 mt-0.5">{collab.members.length} members</p>
                 </div>
               </div>
             </Card>))}

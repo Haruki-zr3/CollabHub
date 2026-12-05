@@ -1,8 +1,9 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useAuth } from '../context/AuthContext';
 import BrandLogo from '../components/BrandLogo';
 import { ArrowRight, Users, CheckCircle, Star, Lightbulb, Globe, MessageSquare } from 'lucide-react';
 import { Button, Badge } from '../components/ui';
+import { apiRequest } from '../api';
 const features = [
     { icon: <Lightbulb className="w-5 h-5"/>, color: 'bg-amber-50 text-amber-600', title: 'Post Academic Problems', desc: 'Share research questions, technical challenges, and project needs that you cannot solve alone.' },
     { icon: <Users className="w-5 h-5"/>, color: 'bg-indigo-50 text-indigo-600', title: 'Smart Collaborator Matching', desc: 'Our algorithm matches you with students based on skills, availability, and academic compatibility.' },
@@ -29,6 +30,26 @@ const sampleProblems = [
 export default function Landing({ navigate }) {
     const { user } = useAuth();
     const [activeStep, setActiveStep] = useState(null);
+    const [featuredProblems, setFeaturedProblems] = useState(sampleProblems);
+    useEffect(() => {
+        apiRequest('/problems')
+            .then(problemList => {
+                const liveProblems = problemList
+                    .filter(problem => problem.status === 'open' || problem.status === 'in-progress')
+                    .slice(0, 3)
+                    .map(problem => ({
+                        id: problem.id,
+                        title: problem.title,
+                        branch: problem.branch,
+                        skills: problem.skills || [],
+                        status: problem.status,
+                        collab: `${problem.collaboratorsJoined}/${problem.collaboratorsNeeded}`,
+                    }));
+                if (liveProblems.length > 0)
+                    setFeaturedProblems(liveProblems);
+            })
+            .catch(() => {});
+    }, []);
     const chartSteps = [
         { ...steps[0], path: 'M250 250 L85.45 155 A190 190 0 0 1 414.55 155 Z', position: { x: 145, y: 105, width: 210, height: 100 }, move: 'translate(0 -14)' },
         { ...steps[1], path: 'M250 250 L414.55 155 A190 190 0 0 1 250 440 Z', position: { x: 290, y: 260, width: 128, height: 100 }, move: 'translate(8 6)' },
@@ -171,7 +192,7 @@ export default function Landing({ navigate }) {
             </Button>
           </div>
           <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
-            {sampleProblems.map((p, i) => (<div key={i} className="bg-white rounded-2xl border border-slate-200 p-5 hover:shadow-md hover:border-indigo-200 transition-all cursor-pointer" onClick={() => { navigate('register'); }}>
+            {featuredProblems.map((p, i) => (<div key={p.id || i} className="bg-white rounded-2xl border border-slate-200 p-5 hover:shadow-md hover:border-indigo-200 transition-all cursor-pointer" onClick={() => { navigate(user ? 'problem-details' : 'register', user ? { problemId: p.id } : undefined); }}>
                 <div className="flex items-start justify-between mb-3">
                   <span className={`text-xs font-medium px-2 py-0.5 rounded-full ring-1 ring-inset ${p.status === 'open' ? 'bg-emerald-50 text-emerald-700 ring-emerald-200' : 'bg-indigo-50 text-indigo-700 ring-indigo-200'}`}>
                     ● {p.status === 'open' ? 'Open' : 'In Progress'}

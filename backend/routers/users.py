@@ -8,19 +8,39 @@ from schemas import UserUpdate
 
 router = APIRouter(prefix="/users", tags=["users"])
 USER_COLUMNS = "id, name, email, branch, year, entry_number, bio, skills, interests, availability, cgpa, contributions, problems_solved, collaborations, tasks_completed"
+USER_SELECT = """
+    u.id,u.name,u.email,u.branch,u.year,u.entry_number,u.bio,u.skills,u.interests,
+    u.availability,u.cgpa,
+    u.contributions + (
+        SELECT COUNT(*) FROM tasks t
+        WHERE t.assignee_id=u.id AND t.status='completed'
+    ) AS contributions,
+    (
+        SELECT COUNT(*) FROM problems p
+        WHERE p.posted_by=u.id AND p.status='solved'
+    ) AS problems_solved,
+    (
+        SELECT COUNT(*) FROM collaboration_members cm
+        WHERE cm.user_id=u.id
+    ) AS collaborations,
+    (
+        SELECT COUNT(*) FROM tasks t
+        WHERE t.assignee_id=u.id AND t.status='completed'
+    ) AS tasks_completed
+"""
 
 
 @router.get("")
 def list_users():
     with db_cursor() as cursor:
-        cursor.execute(f"SELECT {USER_COLUMNS} FROM users ORDER BY name")
+        cursor.execute(f"SELECT {USER_SELECT} FROM users u ORDER BY u.name")
         return [student_from_row(row) for row in cursor.fetchall()]
 
 
 @router.get("/{user_id}")
 def get_user(user_id: int):
     with db_cursor() as cursor:
-        cursor.execute(f"SELECT {USER_COLUMNS} FROM users WHERE id=%s", (user_id,))
+        cursor.execute(f"SELECT {USER_SELECT} FROM users u WHERE u.id=%s", (user_id,))
         row = cursor.fetchone()
     if not row:
         raise HTTPException(404, "User not found.")
