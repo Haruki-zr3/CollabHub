@@ -6,16 +6,15 @@ from pydantic import BaseModel, Field, HttpUrl, field_validator
 
 class RegisterRequest(BaseModel):
     name: str = Field(min_length=2, max_length=120)
-    googleIdToken: str = Field(min_length=1)
-    userId: str = Field(min_length=3, max_length=32, pattern=r"^[a-zA-Z0-9._-]+$")
-    password: str = Field(min_length=8)
+    email: str
+    password: str = Field(min_length=6)
     branch: str
     year: int = Field(default=1, ge=1, le=8)
     entryNumber: str = ""
 
 
 class LoginRequest(BaseModel):
-    userId: str = Field(min_length=1, max_length=80)
+    email: str
     password: str
 
 

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { AuthProvider, useAuth } from './context/AuthContext';
+import { AuthProvider } from './context/AuthContext';
 import AppShell from './components/AppShell';
 import Landing from './pages/Landing';
 import Login from './pages/Login';
@@ -42,7 +42,6 @@ function pageFromLocation() {
 }
 
 function AppInner() {
-    const { user } = useAuth();
     const initialPage = pageFromLocation();
     const [page, setPage] = useState(initialPage);
     const [context, setContext] = useState(() => window.history.state?.context || {});
@@ -59,12 +58,6 @@ function AppInner() {
         window.addEventListener('popstate', handlePopState);
         return () => window.removeEventListener('popstate', handlePopState);
     }, [initialPage]);
-
-    useEffect(() => {
-        if (!user && (!publicPages.includes(page) || page === 'onboarding') && window.location.hash !== '#login') {
-            window.history.replaceState({ page: 'login', context: {} }, '', '#login');
-        }
-    }, [page, user]);
 
     function navigate(to, ctx) {
         const nextContext = ctx || {};
@@ -95,9 +88,6 @@ function AppInner() {
             case 'settings': return <Settings navigate={navigate}/>;
             default: return <Dashboard navigate={navigate}/>;
         }
-    }
-    if (!user && (!publicPages.includes(page) || page === 'onboarding')) {
-        return <div key="login" className="fade-in"><Login navigate={navigate}/></div>;
     }
     if (isPublic) {
         return <div key={page} className="fade-in">{renderPage()}</div>;

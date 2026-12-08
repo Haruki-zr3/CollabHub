@@ -1,6 +1,4 @@
-import React, { createContext, useContext, useEffect, useState } from 'react';
-const ACCESS_TOKEN_KEY = 'collabhub_access_token';
-const TOKEN_EXPIRY_KEY = 'collabhub_token_expires_at';
+import React, { createContext, useContext, useState } from 'react';
 const AVATAR_COLORS = ['#4F46E5', '#7C3AED', '#059669', '#DC2626', '#D97706', '#0284C7', '#6D28D9'];
 function getInitials(name) {
     return name
@@ -48,63 +46,29 @@ const AuthContext = createContext({
     asStudent: () => null,
 });
 export function AuthProvider({ children }) {
-    const [auth, setAuthState] = useState(() => {
+    const [user, setUserState] = useState(() => {
         try {
-            const user = JSON.parse(localStorage.getItem('collabhub_user') || 'null');
-            const token = localStorage.getItem(ACCESS_TOKEN_KEY);
-            const expiresAt = Number(localStorage.getItem(TOKEN_EXPIRY_KEY));
-            if (!user || !token || !Number.isFinite(expiresAt) || expiresAt <= Date.now() / 1000) {
-                localStorage.removeItem('collabhub_user');
-                localStorage.removeItem(ACCESS_TOKEN_KEY);
-                localStorage.removeItem(TOKEN_EXPIRY_KEY);
-                return null;
-            }
-            return { user, token, expiresAt };
+            return JSON.parse(localStorage.getItem('collabhub_user') || 'null');
         } catch {
-            localStorage.removeItem('collabhub_user');
-            localStorage.removeItem(ACCESS_TOKEN_KEY);
-            localStorage.removeItem(TOKEN_EXPIRY_KEY);
             return null;
         }
     });
-    const user = auth?.user || null;
-    const expiresAt = auth?.expiresAt;
-    useEffect(() => {
-        if (!expiresAt) return undefined;
-        const remaining = Math.max(expiresAt * 1000 - Date.now(), 0);
-        const timeout = window.setTimeout(() => {
-            localStorage.removeItem('collabhub_user');
-            localStorage.removeItem(ACCESS_TOKEN_KEY);
-            localStorage.removeItem(TOKEN_EXPIRY_KEY);
-            setAuthState(null);
-        }, remaining);
-        return () => window.clearTimeout(timeout);
-    }, [expiresAt]);
-    function setUser(u, token, expiresAt) {
-        if (!u || !token || !expiresAt) {
-            clearUser();
-            return;
-        }
-        const nextAuth = { user: u, token, expiresAt };
-        setAuthState(nextAuth);
-        localStorage.setItem('collabhub_user', JSON.stringify(u));
-        localStorage.setItem(ACCESS_TOKEN_KEY, token);
-        localStorage.setItem(TOKEN_EXPIRY_KEY, String(expiresAt));
+    function setUser(u) {
+        setUserState(u);
+        if (u) localStorage.setItem('collabhub_user', JSON.stringify(u));
+        else localStorage.removeItem('collabhub_user');
     }
     function updateUser(partial) {
-        setAuthState(prev => {
-            if (!prev) return null;
-            const updatedUser = { ...prev.user, ...partial };
-            const updated = { ...prev, user: updatedUser };
-            localStorage.setItem('collabhub_user', JSON.stringify(updatedUser));
+        setUserState(prev => {
+            if (!prev) return prev;
+            const updated = { ...prev, ...partial };
+            localStorage.setItem('collabhub_user', JSON.stringify(updated));
             return updated;
         });
     }
     function clearUser() {
-        setAuthState(null);
+        setUserState(null);
         localStorage.removeItem('collabhub_user');
-        localStorage.removeItem(ACCESS_TOKEN_KEY);
-        localStorage.removeItem(TOKEN_EXPIRY_KEY);
     }
     function asStudent() {
         return user ? authUserToStudent(user) : null;

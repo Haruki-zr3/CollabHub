@@ -1,13 +1,8 @@
 const API_BASE = import.meta.env.VITE_API_URL || 'http://localhost:8000/api';
 
 export async function apiRequest(path, options = {}) {
-  const accessToken = localStorage.getItem('collabhub_access_token');
   const response = await fetch(`${API_BASE}${path}`, {
-    headers: {
-      'Content-Type': 'application/json',
-      ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}),
-      ...(options.headers || {}),
-    },
+    headers: { 'Content-Type': 'application/json', ...(options.headers || {}) },
     ...options,
   });
   const body = await response.json().catch(() => ({}));
