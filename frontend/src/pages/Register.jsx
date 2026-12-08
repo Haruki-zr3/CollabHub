@@ -1,9 +1,10 @@
 import React, { useState } from 'react';
 import { useAuth } from '../context/AuthContext';
 import BrandLogo from '../components/BrandLogo';
-import { Eye, EyeOff, Lock, CheckCircle, GraduationCap, User } from 'lucide-react';
+import { Eye, EyeOff, Lock, CheckCircle, GraduationCap, User, UserRound } from 'lucide-react';
 import { Button, Input, Select } from '../components/ui';
 import { apiRequest } from '../api';
+import GoogleSignInButton from '../components/GoogleSignInButton';
 const smvduBranches = [
     'Computer Science & Engineering',
     'Electronics & Communication Engineering',
@@ -18,34 +19,53 @@ const ALLOWED_DOMAIN = 'smvdu.ac.in';
 function isSmvduEmail(email) {
     return email.trim().toLowerCase().endsWith(`@${ALLOWED_DOMAIN}`);
 }
+function readGoogleProfile(credential) {
+    try {
+        const encodedPayload = credential.split('.')[1].replace(/-/g, '+').replace(/_/g, '/');
+        return JSON.parse(window.atob(encodedPayload));
+    } catch {
+        return {};
+    }
+}
 export default function Register({ navigate }) {
     const { setUser } = useAuth();
     const [step, setStep] = useState(1);
     const [loading, setLoading] = useState(false);
     const [error, setError] = useState('');
     const [showPass, setShowPass] = useState(false);
+    const [googleIdToken, setGoogleIdToken] = useState('');
     const [form, setForm] = useState({
         name: '',
         email: '',
+        userId: '',
         password: '',
         branch: '',
         year: '',
         entryNumber: '',
     });
-    const [emailTouched, setEmailTouched] = useState(false);
-    const emailValid = isSmvduEmail(form.email);
-    const emailError = emailTouched && form.email.length > 0 && !emailValid
-        ? 'Please use your official SMVDU email address (@smvdu.ac.in).'
-        : undefined;
+    const emailValid = Boolean(googleIdToken && isSmvduEmail(form.email));
     function set(field, value) {
         setForm(f => ({ ...f, [field]: value }));
+    }
+    function handleGoogleCredential(credential) {
+        const profile = readGoogleProfile(credential);
+        const email = String(profile.email || '').trim().toLowerCase();
+        if (!profile.email_verified || !isSmvduEmail(email)) {
+            setGoogleIdToken('');
+            set('email', '');
+            setError('Use a Google account with a verified @smvdu.ac.in email address.');
+            return;
+        }
+        setGoogleIdToken(credential);
+        set('email', email);
+        if (profile.name) set('name', profile.name);
+        setError('');
     }
     function handleNext(e) {
         e.preventDefault();
         if (step === 1) {
-            setEmailTouched(true);
-            if (!emailValid || form.name.trim().length < 2 || form.password.length < 6) {
-                setError('Enter a name with at least 2 characters and a password with at least 6 characters.');
+            if (!emailValid || form.name.trim().length < 2 || !/^[a-zA-Z0-9._-]{3,32}$/.test(form.userId) || form.password.length < 8) {
+                setError('Verify your SMVDU Google account, then enter a name, a 3–32 character user ID, and a password with at least 8 characters.');
                 return;
             }
             setError('');
@@ -61,14 +81,19 @@ export default function Register({ navigate }) {
         apiRequest('/auth/register', {
             method: 'POST',
             body: JSON.stringify({
-                ...form,
+                googleIdToken,
+                userId: form.userId.trim(),
+                password: form.password,
+                branch: form.branch,
                 name: form.name.trim(),
-                email: form.email.trim().toLowerCase(),
                 year: parseInt(form.year, 10),
                 entryNumber: form.entryNumber.trim(),
             }),
         })
-            .then(({ user }) => { setUser(user); navigate('onboarding'); })
+            .then(({ user, accessToken, expiresAt, isNewUser }) => {
+                setUser(user, accessToken, expiresAt);
+                navigate(isNewUser ? 'onboarding' : 'dashboard');
+            })
             .catch(err => setError(err.message))
             .finally(() => setLoading(false));
     }
@@ -150,31 +175,22 @@ export default function Register({ navigate }) {
             {step === 1 ? (<>
                 <Input label="Full name" type="text" value={form.name} onChange={e => set('name', e.target.value)} placeholder="Arjun Sharma" icon={<User className="w-4 h-4"/>}/>
 
-                {/* Email with SMVDU verification */}
                 <div className="flex flex-col gap-1.5">
-                  <label className="text-sm font-medium text-slate-700">SMVDU University Email</label>
-                  <div className="relative">
-                    <input type="email" value={form.email} onChange={e => set('email', e.target.value)} onBlur={() => setEmailTouched(true)} placeholder="yourname@smvdu.ac.in" className={`w-full h-9 rounded-lg border text-sm px-3 pr-10 transition-colors focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-transparent placeholder:text-slate-400 ${emailError
-                ? 'border-red-400 bg-red-50/50'
-                : emailValid && form.email
-                    ? 'border-emerald-400 bg-emerald-50/30'
-                    : 'border-slate-300 bg-white hover:border-slate-400'}`}/>
-                    {emailValid && form.email && (<CheckCircle className="absolute right-3 top-1/2 -translate-y-1/2 w-4 h-4 text-emerald-500"/>)}
-                  </div>
-                  <p className="text-xs text-slate-500">Use your official SMVDU university email address.</p>
-                  {emailError && <p className="text-xs text-red-600">{emailError}</p>}
-
-                  {/* Verified university display */}
-                  {emailValid && form.email && (<div className="mt-1 flex items-center gap-2.5 bg-emerald-50 border border-emerald-200 rounded-lg px-3 py-2.5 fade-in">
+                  <label className="text-sm font-medium text-slate-700">Verify your university email</label>
+                  <GoogleSignInButton onCredential={handleGoogleCredential} onError={setError}/>
+                  {emailValid ? (
+                    <div className="mt-1 flex items-center gap-2.5 bg-emerald-50 border border-emerald-200 rounded-lg px-3 py-2.5 fade-in">
                       <CheckCircle className="w-4 h-4 text-emerald-600 shrink-0"/>
                       <div>
-                        <p className="text-xs font-semibold text-emerald-800">SMVDU email verified</p>
-                        <p className="text-xs text-emerald-700">Shri Mata Vaishno Devi University</p>
+                        <p className="text-xs font-semibold text-emerald-800">Verified Google account</p>
+                        <p className="text-xs text-emerald-700">{form.email}</p>
                       </div>
-                    </div>)}
+                    </div>
+                  ) : <p className="text-xs text-slate-500">Google verification is required to register. Only verified @smvdu.ac.in accounts are accepted.</p>}
                 </div>
 
-                <Input label="Password" type={showPass ? 'text' : 'password'} value={form.password} onChange={e => set('password', e.target.value)} placeholder="At least 8 characters" icon={<Lock className="w-4 h-4"/>} iconRight={<button type="button" onClick={() => setShowPass(v => !v)} className="text-slate-400 hover:text-slate-600">
+                <Input label="User ID" type="text" autoComplete="username" value={form.userId} onChange={e => set('userId', e.target.value)} placeholder="Choose a user ID (3–32 characters)" icon={<UserRound className="w-4 h-4"/>} hint="Use letters, numbers, dots, underscores or hyphens."/>
+                <Input label="Password" type={showPass ? 'text' : 'password'} autoComplete="new-password" value={form.password} onChange={e => set('password', e.target.value)} placeholder="At least 8 characters" icon={<Lock className="w-4 h-4"/>} iconRight={<button type="button" onClick={() => setShowPass(v => !v)} className="text-slate-400 hover:text-slate-600">
                       {showPass ? <EyeOff className="w-4 h-4"/> : <Eye className="w-4 h-4"/>}
                     </button>}/>
               </>) : (<>
@@ -211,7 +227,7 @@ export default function Register({ navigate }) {
                 <Input label="Entry / Enrollment Number" type="text" value={form.entryNumber} onChange={e => set('entryNumber', e.target.value)} placeholder="e.g. 22BCS001" hint="Optional — helps verify your student status."/>
               </>)}
 
-            <Button type="submit" loading={loading} className="w-full mt-2" size="lg" disabled={step === 1 && (!form.name.trim() || !emailValid || form.password.length < 6)}>
+            <Button type="submit" loading={loading} className="w-full mt-2" size="lg" disabled={step === 1 && (!form.name.trim() || !emailValid || !/^[a-zA-Z0-9._-]{3,32}$/.test(form.userId) || form.password.length < 8)}>
               {step === 1 ? 'Continue' : 'Create account'}
             </Button>
           </form>

@@ -1,5 +1,6 @@
 import os
 import json
+import re
 from contextlib import contextmanager
 
 import psycopg2
@@ -35,6 +36,8 @@ def init_db():
             """
             CREATE TABLE IF NOT EXISTS users (
                 id SERIAL PRIMARY KEY,
+                username VARCHAR(80),
+                google_sub TEXT,
                 name VARCHAR(120) NOT NULL,
                 email VARCHAR(255) UNIQUE NOT NULL,
                 password TEXT,
@@ -146,6 +149,8 @@ def init_db():
         )
         user_columns = {row[0] for row in cursor.fetchall()}
         missing_columns = {
+            "username": "VARCHAR(80)",
+            "google_sub": "TEXT",
             "password": "TEXT",
             "password_hash": "TEXT",
             "year": "INTEGER NOT NULL DEFAULT 1",
@@ -165,6 +170,34 @@ def init_db():
         for column, definition in missing_columns.items():
             if column not in user_columns:
                 cursor.execute(f"ALTER TABLE users ADD COLUMN {column} {definition}")
+        cursor.execute("SELECT id,email,username FROM users ORDER BY id")
+        used_usernames = set()
+        for user_id, email, username in cursor.fetchall():
+            candidate = (username or (email or "").partition("@")[0]).strip().lower()
+            candidate = re.sub(r"[^a-z0-9._-]+", "_", candidate).strip("._-")[:32]
+            if len(candidate) < 3:
+                candidate = f"student{user_id}"[:32]
+            base = candidate
+            suffix_number = 0
+            while candidate.casefold() in used_usernames:
+                suffix_number += 1
+                suffix = f"_{user_id}_{suffix_number}"
+                candidate = f"{base[:32 - len(suffix)]}{suffix}"
+            if username != candidate:
+                cursor.execute(
+                    "UPDATE users SET username=%s WHERE id=%s",
+                    (candidate, user_id),
+                )
+            used_usernames.add(candidate.casefold())
+        cursor.execute("ALTER TABLE users ALTER COLUMN username SET NOT NULL")
+        cursor.execute(
+            """CREATE UNIQUE INDEX IF NOT EXISTS users_username_lower_unique
+            ON users(LOWER(username))"""
+        )
+        cursor.execute(
+            """CREATE UNIQUE INDEX IF NOT EXISTS users_google_sub_unique
+            ON users(google_sub) WHERE google_sub IS NOT NULL"""
+        )
         cursor.execute(
             """ALTER TABLE notifications ADD COLUMN IF NOT EXISTS
             action_data JSONB NOT NULL DEFAULT '{}'"""
@@ -178,47 +211,17 @@ def init_db():
                 CHECK(follower_id <> followed_id)
             )"""
         )
-        if "password" in user_columns and "password_hash" not in user_columns:
+        if "password" in user_columns:
             from security import hash_password
 
-            cursor.execute("SELECT id, password FROM users WHERE password_hash IS NULL")
-            for user_id, password in cursor.fetchall():
-                cursor.execute(
-                    "UPDATE users SET password_hash=%s WHERE id=%s",
-                    (hash_password(password or "change-me"), user_id),
+            cursor.execute(
+                "SELECT id,password,password_hash FROM users WHERE password IS NOT NULL OR password_hash IS NULL"
+            )
+            for user_id, password, password_hash in cursor.fetchall():
+                password_hash = password_hash or hash_password(
+                    password if password else os.urandom(32).hex()
                 )
-        cursor.execute("SELECT COUNT(*) FROM users")
-        if cursor.fetchone()[0] == 0:
-            from security import hash_password
-
-            cursor.execute(
-                """INSERT INTO users(name,email,password_hash,branch,year,entry_number,skills,interests)
-                VALUES (%s,%s,%s,%s,%s,%s,%s,%s) RETURNING id""",
-                ("Demo Student", "demo@smvdu.ac.in", hash_password("Demo@123"),
-                 "Computer Science & Engineering", 3, "2022BCS001",
-                 json.dumps(["Python", "React", "PostgreSQL"]), json.dumps(["AI", "Open Source"])),
-            )
-            user_id = cursor.fetchone()[0]
-            cursor.execute(
-                """INSERT INTO problems(title,description,branch,problem_type,difficulty,deadline,
-                collaborators_needed,skills,tags,posted_by)
-                VALUES (%s,%s,%s,%s,%s,CURRENT_DATE + INTERVAL '90 days',%s,%s,%s,%s)""",
-                ("Campus Energy Monitoring Dashboard",
-                 "Build a dashboard that helps SMVDU departments track energy use and identify waste.",
-                 "Electronics / Computer Science", "project", "intermediate", 3,
-                 json.dumps(["Python", "IoT", "React"]), json.dumps(["IoT", "Sustainability"]), user_id),
-            )
-        cursor.execute("SELECT COUNT(*) FROM problems")
-        if cursor.fetchone()[0] == 0:
-            cursor.execute("SELECT id FROM users ORDER BY id LIMIT 1")
-            owner = cursor.fetchone()
-            if owner:
                 cursor.execute(
-                    """INSERT INTO problems(title,description,branch,problem_type,difficulty,deadline,
-                    collaborators_needed,skills,tags,posted_by)
-                    VALUES (%s,%s,%s,%s,%s,CURRENT_DATE + INTERVAL '90 days',%s,%s,%s,%s)""",
-                    ("Campus Energy Monitoring Dashboard",
-                     "Build a dashboard that helps SMVDU departments track energy use and identify waste.",
-                     "Electronics / Computer Science", "project", "intermediate", 3,
-                     json.dumps(["Python", "IoT", "React"]), json.dumps(["IoT", "Sustainability"]), owner[0]),
+                    "UPDATE users SET password=NULL,password_hash=%s WHERE id=%s",
+                    (password_hash, user_id),
                 )

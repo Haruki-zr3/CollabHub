@@ -84,7 +84,6 @@ export default function StudentProfile({ navigate, context }) {
     const hasBio = student.bio && student.bio.trim().length > 0;
     const hasGithub = !!student.github;
     const hasLinkedin = !!student.linkedin;
-    const showEmail = isSelf || student.privacySettings?.showEmail === true;
     const showCgpa = isSelf || student.privacySettings?.showCGPA !== false;
     const cgpaDisplay = !showCgpa ? 'Private' : student.cgpa == null || student.cgpa === 0 ? '—' : Number(student.cgpa).toFixed(1);
     return (<div className="p-6 max-w-5xl mx-auto">
@@ -117,9 +116,9 @@ export default function StudentProfile({ navigate, context }) {
                     <MapPin className="w-4 h-4"/>
                     Shri Mata Vaishno Devi University
                   </span>
-                  {showEmail && <span className="flex items-center gap-1">
+                  {student.email && <span className="flex items-center gap-1">
                     <Mail className="w-4 h-4"/>
-                    {student.email}
+                    <span>SMVDU email: {student.email}</span>
                   </span>}
                 </div>
               </div>

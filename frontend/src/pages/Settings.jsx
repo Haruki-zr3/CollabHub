@@ -240,7 +240,6 @@ export default function Settings() {
           <div className="space-y-5">
             {[
                 { key: 'profileVisible', label: 'Public profile', desc: 'Allow other students to find and view your profile' },
-                { key: 'showEmail', label: 'Show email address', desc: 'Display your email on your public profile' },
                 { key: 'showCGPA', label: 'Show CGPA', desc: 'Display your academic performance on your profile' },
                 { key: 'allowMessages', label: 'Allow direct messages', desc: 'Let students you have not collaborated with message you' },
                 { key: 'showActivity', label: 'Show activity', desc: 'Show your recent contributions and activity on your profile' },
@@ -251,6 +250,7 @@ export default function Settings() {
                 </div>
                 <Toggle checked={privacySettings[s.key]} onChange={v => setPrivacySettings(p => ({ ...p, [s.key]: v }))}/>
               </div>))}
+            <p className="text-xs text-slate-500">Your verified SMVDU email is always shown on student profiles so others can confirm university membership.</p>
           </div>
         </div>)}
 
