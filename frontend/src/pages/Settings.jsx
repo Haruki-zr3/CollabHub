@@ -2,7 +2,8 @@ import React, { useState } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { Avatar, Button, Input, Select, Toggle, UnderlineTabs } from '../components/ui';
 import { authUserToStudent } from '../context/AuthContext';
-import { User, Bell, Shield, Palette, Link, LogOut } from 'lucide-react';
+import { User, Bell, Shield, Link } from 'lucide-react';
+import { apiRequest } from '../api';
 const tabs = [
     { id: 'profile', label: 'Profile', icon: <User className="w-4 h-4"/> },
     { id: 'notifications', label: 'Notifications', icon: <Bell className="w-4 h-4"/> },
@@ -47,11 +48,12 @@ function IntegrationLogo({ name }) {
       <path fill="#ECB22E" d="M15.5 18.9a2.8 2.8 0 1 1-5.6 0v-2.8h5.6v2.8Zm-1.4 0v-2.8h-2.8v2.8a1.4 1.4 0 1 0 2.8 0Z"/>
     </svg>);
 }
-export default function Settings({ navigate }) {
-    const { user, updateUser, clearUser } = useAuth();
+export default function Settings() {
+    const { user, updateUser } = useAuth();
     const [tab, setTab] = useState('profile');
     const [saving, setSaving] = useState(false);
     const [saved, setSaved] = useState(false);
+    const [saveError, setSaveError] = useState('');
     const [profile, setProfile] = useState({
         name: user?.name ?? '',
         email: user?.email ?? '',
@@ -71,7 +73,7 @@ export default function Settings({ navigate }) {
         email: false,
         digest: true,
     });
-    const [privacySettings, setPrivacySettings] = useState({
+    const [privacySettings, setPrivacySettings] = useState(user?.privacySettings || {
         profileVisible: true,
         showEmail: false,
         showCGPA: true,
@@ -79,37 +81,67 @@ export default function Settings({ navigate }) {
         showActivity: true,
     });
     function setP(k, v) { setProfile(p => ({ ...p, [k]: v })); }
-    function save() {
+    async function save() {
+        if (!user) return;
         setSaving(true);
-        setTimeout(() => {
-            updateUser({
-                name: profile.name.trim(),
-                bio: profile.bio.trim(),
-                branch: profile.branch,
-                year: parseInt(profile.year) || 1,
-                github: profile.github.trim(),
-                linkedin: profile.linkedin.trim(),
-                availability: profile.availability,
-                cgpa: profile.cgpa ? parseFloat(profile.cgpa) : null,
+        setSaved(false);
+        setSaveError('');
+        try {
+            const updatedUser = await apiRequest(`/users/${user.id}`, {
+                method: 'PATCH',
+                body: JSON.stringify({
+                    name: profile.name.trim(),
+                    bio: profile.bio.trim(),
+                    branch: profile.branch,
+                    year: parseInt(profile.year, 10),
+                    github: profile.github.trim(),
+                    linkedin: profile.linkedin.trim(),
+                    availability: profile.availability,
+                    cgpa: profile.cgpa ? parseFloat(profile.cgpa) : null,
+                    privacySettings,
+                }),
             });
-            setSaving(false);
+            updateUser(updatedUser);
+            setProfile(current => ({ ...current, ...updatedUser, year: String(updatedUser.year), cgpa: updatedUser.cgpa == null ? '' : String(updatedUser.cgpa) }));
             setSaved(true);
             setTimeout(() => setSaved(false), 2500);
-        }, 1000);
+        } catch (error) {
+            setSaved(false);
+            setSaveError(error.message);
+        } finally {
+            setSaving(false);
+        }
+    }
+    function cancelChanges() {
+        setProfile({
+            name: user?.name ?? '',
+            email: user?.email ?? '',
+            bio: user?.bio ?? '',
+            branch: user?.branch ?? '',
+            year: String(user?.year ?? '1'),
+            github: user?.github ?? '',
+            linkedin: user?.linkedin ?? '',
+            availability: user?.availability ?? 'available',
+            cgpa: user?.cgpa != null ? String(user.cgpa) : '',
+        });
+        setPrivacySettings(user?.privacySettings || {
+            profileVisible: true, showEmail: false, showCGPA: true, allowMessages: true, showActivity: true,
+        });
+        setSaved(false);
     }
     const avatarStudent = user ? authUserToStudent(user) : null;
     return (<div className="p-6 max-w-4xl mx-auto">
       <UnderlineTabs tabs={tabs} activeTab={tab} onChange={setTab} className="mb-6"/>
+      {saveError && <p role="alert" className="mb-4 rounded-lg bg-red-50 px-4 py-3 text-sm text-red-700">{saveError}</p>}
 
       {tab === 'profile' && (<div className="space-y-5 fade-in">
-          {/* Avatar section */}
+          {/* Profile avatar */}
           <div className="bg-white rounded-xl border border-slate-200 p-6">
-            <h3 className="font-semibold text-slate-900 font-display mb-4">Profile Photo</h3>
+            <h3 className="font-semibold text-slate-900 font-display mb-4">Profile Avatar</h3>
             <div className="flex items-center gap-5">
               {avatarStudent ? (<Avatar student={avatarStudent} size="xl"/>) : (<div className="w-16 h-16 rounded-full bg-slate-200"/>)}
               <div>
-                <Button variant="outline" size="sm">Change photo</Button>
-                <p className="text-xs text-slate-400 mt-1.5">JPG, PNG or GIF · Max 5 MB</p>
+                <p className="text-sm text-slate-600">Your avatar is generated from your initials.</p>
               </div>
             </div>
           </div>
@@ -119,7 +151,7 @@ export default function Settings({ navigate }) {
             <h3 className="font-semibold text-slate-900 font-display">Basic Information</h3>
             <div className="grid grid-cols-2 gap-4">
               <Input label="Full name" value={profile.name} onChange={e => setP('name', e.target.value)}/>
-              <Input label="SMVDU University Email" value={profile.email} onChange={e => setP('email', e.target.value)} type="email" hint="Must end with @smvdu.ac.in"/>
+              <Input label="SMVDU University Email" value={profile.email} type="email" disabled hint="Your sign-in email cannot be changed here."/>
             </div>
 
             {/* Non-editable university field */}
@@ -165,15 +197,6 @@ export default function Settings({ navigate }) {
             <Input label="LinkedIn username" value={profile.linkedin} onChange={e => setP('linkedin', e.target.value)} placeholder="your-linkedin-name"/>
           </div>
 
-          {/* Danger zone */}
-          <div className="bg-white rounded-xl border border-red-200 p-6">
-            <h3 className="font-semibold text-red-700 font-display mb-2">Danger Zone</h3>
-            <p className="text-sm text-slate-500 mb-4">These actions are irreversible. Please be certain.</p>
-            <div className="flex gap-3">
-              <Button variant="outline" size="sm">Deactivate account</Button>
-              <Button variant="danger" size="sm" onClick={() => { clearUser(); navigate('landing'); }}>Delete account</Button>
-            </div>
-          </div>
         </div>)}
 
       {tab === 'notifications' && (<div className="space-y-4 fade-in">
@@ -233,10 +256,10 @@ export default function Settings({ navigate }) {
 
       {tab === 'integrations' && (<div className="space-y-4 fade-in">
           {[
-               { name: 'GitHub', desc: 'Connect GitHub to showcase your repositories on your profile.', connected: false },
-               { name: 'Google Drive', desc: 'Connect Drive to share files directly in collaboration workspaces.', connected: false },
-               { name: 'Notion', desc: 'Sync project notes and documents from Notion.', connected: false },
-               { name: 'Slack', desc: 'Get notifications in your Slack workspace.', connected: false },
+               { name: 'GitHub', desc: 'Add your public GitHub username under Profile to show your account link.', configured: Boolean(user?.github) },
+               { name: 'Google Drive', desc: 'Drive OAuth is not configured for this installation.', configured: false },
+               { name: 'Notion', desc: 'Notion OAuth is not configured for this installation.', configured: false },
+               { name: 'Slack', desc: 'Slack OAuth is not configured for this installation.', configured: false },
             ].map(int => (<div key={int.name} className="bg-white rounded-xl border border-slate-200 p-5 flex items-center gap-4">
               <div className="w-12 h-12 rounded-xl bg-slate-50 border border-slate-100 flex items-center justify-center shrink-0">
                 <IntegrationLogo name={int.name}/>
@@ -245,9 +268,7 @@ export default function Settings({ navigate }) {
                 <p className="font-semibold text-slate-800">{int.name}</p>
                 <p className="text-sm text-slate-500">{int.desc}</p>
               </div>
-              <Button variant={int.connected ? 'secondary' : 'outline'} size="sm">
-                {int.connected ? 'Connected' : 'Connect'}
-              </Button>
+              <span className="text-xs text-slate-500">{int.configured ? 'Profile link saved' : 'Not connected'}</span>
             </div>))}
         </div>)}
 
@@ -255,7 +276,7 @@ export default function Settings({ navigate }) {
       <div className="sticky bottom-0 mt-6 flex items-center justify-between py-4 bg-slate-50 border-t border-slate-200 -mx-6 px-6">
         {saved && <span className="text-sm text-emerald-600 font-medium">✓ Changes saved</span>}
         <div className="ml-auto flex gap-3">
-          <Button variant="ghost" size="sm">Cancel</Button>
+          <Button variant="ghost" size="sm" onClick={cancelChanges}>Cancel</Button>
           <Button size="sm" loading={saving} onClick={save}>Save changes</Button>
         </div>
       </div>

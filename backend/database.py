@@ -51,6 +51,9 @@ def init_db():
                 problems_solved INTEGER NOT NULL DEFAULT 0,
                 collaborations INTEGER NOT NULL DEFAULT 0,
                 tasks_completed INTEGER NOT NULL DEFAULT 0,
+                github VARCHAR(255) NOT NULL DEFAULT '',
+                linkedin VARCHAR(255) NOT NULL DEFAULT '',
+                privacy_settings JSONB NOT NULL DEFAULT '{"profileVisible":true,"showEmail":false,"showCGPA":true,"allowMessages":true,"showActivity":true}',
                 created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
             );
             CREATE TABLE IF NOT EXISTS problems (
@@ -87,6 +90,17 @@ def init_db():
                 joined_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
                 PRIMARY KEY(collaboration_id, user_id)
             );
+            CREATE TABLE IF NOT EXISTS collaboration_join_requests (
+                id SERIAL PRIMARY KEY,
+                problem_id INTEGER NOT NULL REFERENCES problems(id) ON DELETE CASCADE,
+                requester_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                status VARCHAR(20) NOT NULL DEFAULT 'pending'
+                    CHECK(status IN ('pending','accepted','declined')),
+                collaboration_id INTEGER REFERENCES collaborations(id) ON DELETE SET NULL,
+                created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                UNIQUE(problem_id, requester_id)
+            );
             CREATE TABLE IF NOT EXISTS tasks (
                 id SERIAL PRIMARY KEY,
                 collaboration_id INTEGER NOT NULL REFERENCES collaborations(id) ON DELETE CASCADE,
@@ -98,12 +112,29 @@ def init_db():
                 status VARCHAR(30) NOT NULL DEFAULT 'todo',
                 created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
             );
+            CREATE TABLE IF NOT EXISTS collaboration_resources (
+                id SERIAL PRIMARY KEY,
+                collaboration_id INTEGER NOT NULL REFERENCES collaborations(id) ON DELETE CASCADE,
+                user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                title VARCHAR(255) NOT NULL,
+                url TEXT NOT NULL,
+                created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+            );
+            CREATE TABLE IF NOT EXISTS collaboration_activity (
+                id SERIAL PRIMARY KEY,
+                collaboration_id INTEGER NOT NULL REFERENCES collaborations(id) ON DELETE CASCADE,
+                user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                event_type VARCHAR(40) NOT NULL,
+                summary VARCHAR(500) NOT NULL,
+                created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+            );
             CREATE TABLE IF NOT EXISTS notifications (
                 id SERIAL PRIMARY KEY,
                 user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
                 type VARCHAR(30) NOT NULL,
                 title VARCHAR(255) NOT NULL,
                 description TEXT NOT NULL,
+                action_data JSONB NOT NULL DEFAULT '{}',
                 read BOOLEAN NOT NULL DEFAULT FALSE,
                 created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
             );
@@ -127,10 +158,26 @@ def init_db():
             "problems_solved": "INTEGER NOT NULL DEFAULT 0",
             "collaborations": "INTEGER NOT NULL DEFAULT 0",
             "tasks_completed": "INTEGER NOT NULL DEFAULT 0",
+            "github": "VARCHAR(255) NOT NULL DEFAULT ''",
+            "linkedin": "VARCHAR(255) NOT NULL DEFAULT ''",
+            "privacy_settings": """JSONB NOT NULL DEFAULT '{"profileVisible":true,"showEmail":false,"showCGPA":true,"allowMessages":true,"showActivity":true}'""",
         }
         for column, definition in missing_columns.items():
             if column not in user_columns:
                 cursor.execute(f"ALTER TABLE users ADD COLUMN {column} {definition}")
+        cursor.execute(
+            """ALTER TABLE notifications ADD COLUMN IF NOT EXISTS
+            action_data JSONB NOT NULL DEFAULT '{}'"""
+        )
+        cursor.execute(
+            """CREATE TABLE IF NOT EXISTS user_follows (
+                follower_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                followed_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                PRIMARY KEY(follower_id, followed_id),
+                CHECK(follower_id <> followed_id)
+            )"""
+        )
         if "password" in user_columns and "password_hash" not in user_columns:
             from security import hash_password
 

@@ -56,19 +56,27 @@ export default function CollaborationWorkspace({ navigate, context }) {
     const [collab, setCollab] = useState(null);
     const [tab, setTab] = useState('tasks');
     const [tasks, setTasks] = useState([]);
+    const [resources, setResources] = useState([]);
+    const [activity, setActivity] = useState([]);
     const [message, setMessage] = useState('');
     const [messages, setMessages] = useState([]);
     const [taskError, setTaskError] = useState('');
     const [savingTaskId, setSavingTaskId] = useState(null);
     const [showAddTask, setShowAddTask] = useState(false);
     const [newTaskStatus, setNewTaskStatus] = useState('todo');
+    const [resourceTitle, setResourceTitle] = useState('');
+    const [resourceUrl, setResourceUrl] = useState('');
+    const [savingResource, setSavingResource] = useState(false);
+    const [deletingResourceId, setDeletingResourceId] = useState(null);
     const taskCollaborations = useMemo(() => collab ? [collab] : [], [collab]);
     useEffect(() => {
         if (!user || !context.collaborationId) return;
         Promise.all([
             apiRequest(withUserId('/collaborations', user.id)),
             apiRequest(withUserId('/tasks', user.id)),
-        ]).then(([collaborations, allTasks]) => {
+            apiRequest(withUserId(`/collaborations/${context.collaborationId}/resources`, user.id)),
+            apiRequest(withUserId(`/collaborations/${context.collaborationId}/activity`, user.id)),
+        ]).then(([collaborations, allTasks, resourcesData, activityData]) => {
             const selected = collaborations.find(item => String(item.id) === String(context.collaborationId));
             if (!selected) {
                 setTaskError('This collaboration could not be found or you no longer have access to it.');
@@ -94,12 +102,13 @@ export default function CollaborationWorkspace({ navigate, context }) {
                 title: selected.problem.title,
                 description: selected.problem.description,
                 deadline: selected.problem.deadline,
-                startDate: new Date().toISOString(),
+                startDate: selected.createdAt,
                 lead,
                 members: selected.members?.length ? selected.members : [lead],
-                recentActivity: [],
             });
             setTasks(collaborationTasks);
+            setResources(resourcesData);
+            setActivity(activityData);
         }).catch(() => {
             setCollab(null);
             setTasks([]);
@@ -116,6 +125,7 @@ export default function CollaborationWorkspace({ navigate, context }) {
             });
             const updatedTasks = tasks.map(task => task.id === taskId ? { ...task, status: newStatus } : task);
             setTasks(updatedTasks);
+            await reloadActivity();
             const completed = updatedTasks.filter(task => task.status === 'completed').length;
             setCollab(current => ({ ...current, progress: updatedTasks.length ? Math.round((completed / updatedTasks.length) * 100) : 0 }));
         } catch (error) {
@@ -138,8 +148,50 @@ export default function CollaborationWorkspace({ navigate, context }) {
             } : task));
             const completed = collaborationTasks.filter(task => task.status === 'completed').length;
             setCollab(current => ({ ...current, progress: collaborationTasks.length ? Math.round((completed / collaborationTasks.length) * 100) : 0 }));
+            await reloadActivity();
         } catch (error) {
             setTaskError(error.message);
+        }
+    }
+    async function reloadActivity() {
+        try {
+            const activityData = await apiRequest(withUserId(`/collaborations/${collab.id}/activity`, user.id));
+            setActivity(activityData);
+        } catch (error) {
+            setTaskError(error.message);
+        }
+    }
+    async function addResource(event) {
+        event.preventDefault();
+        setSavingResource(true);
+        setTaskError('');
+        try {
+            const resource = await apiRequest(withUserId(`/collaborations/${collab.id}/resources`, user.id), {
+                method: 'POST',
+                body: JSON.stringify({ title: resourceTitle, url: resourceUrl }),
+            });
+            setResources(current => [resource, ...current]);
+            setResourceTitle('');
+            setResourceUrl('');
+            await reloadActivity();
+        } catch (error) {
+            setTaskError(error.message);
+        } finally {
+            setSavingResource(false);
+        }
+    }
+    async function deleteResource(resource) {
+        if (!window.confirm(`Remove "${resource.title}" from this workspace?`)) return;
+        setDeletingResourceId(resource.id);
+        setTaskError('');
+        try {
+            await apiRequest(withUserId(`/collaborations/${collab.id}/resources/${resource.id}`, user.id), { method: 'DELETE' });
+            setResources(current => current.filter(item => item.id !== resource.id));
+            await reloadActivity();
+        } catch (error) {
+            setTaskError(error.message);
+        } finally {
+            setDeletingResourceId(null);
         }
     }
     function sendMessage() {
@@ -332,47 +384,40 @@ export default function CollaborationWorkspace({ navigate, context }) {
 
         {tab === 'files' && (<div className="p-6 max-w-3xl mx-auto fade-in">
             <Card>
-              <div className="flex items-center justify-between mb-4">
+              <div className="mb-4">
                 <h3 className="font-semibold text-slate-900 font-display">Project Files</h3>
-                <Button size="sm" variant="outline" icon={<Plus className="w-4 h-4"/>}>Upload File</Button>
+                <p className="mt-1 text-xs text-slate-500">Share links to files stored in your team's preferred cloud storage.</p>
               </div>
-              <div className="space-y-2">
-                {[
-                { name: 'PlantVillage_Preprocessing.ipynb', type: 'Jupyter Notebook', size: '2.4 MB', by: collab.members[0], date: '2 hours ago' },
-                { name: 'CropScan_Architecture.pdf', type: 'PDF', size: '1.1 MB', by: collab.members[2] || collab.members[0], date: 'Yesterday' },
-                { name: 'Literature_Review_Draft.docx', type: 'Word Document', size: '850 KB', by: collab.members[1] || collab.members[0], date: '2 days ago' },
-                { name: 'Dataset_Analysis_Report.xlsx', type: 'Excel', size: '320 KB', by: collab.members[0], date: '3 days ago' },
-                { name: 'Project_Proposal.pdf', type: 'PDF', size: '1.8 MB', by: collab.members[0], date: '1 week ago' },
-            ].map((file, i) => (<div key={i} className="flex items-center gap-4 p-3 rounded-lg hover:bg-slate-50 transition-colors group">
-                    <div className="w-10 h-10 rounded-xl bg-indigo-50 flex items-center justify-center shrink-0">
-                      <FileText className="w-5 h-5 text-indigo-600"/>
-                    </div>
-                    <div className="flex-1 min-w-0">
-                      <p className="text-sm font-medium text-slate-800 truncate">{file.name}</p>
-                      <p className="text-xs text-slate-400">{file.type} · {file.size} · {file.by.name.split(' ')[0]} · {file.date}</p>
-                    </div>
-                    <button className="text-sm text-indigo-600 opacity-0 group-hover:opacity-100 transition-opacity font-medium">Download</button>
-                  </div>))}
-              </div>
+              <form onSubmit={addResource} className="mb-5 grid gap-3 sm:grid-cols-[1fr_2fr_auto]">
+                <input required maxLength={255} value={resourceTitle} onChange={event => setResourceTitle(event.target.value)} placeholder="Resource name" aria-label="Resource name" className="h-10 rounded-lg border border-slate-300 px-3 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"/>
+                <input required type="url" value={resourceUrl} onChange={event => setResourceUrl(event.target.value)} placeholder="https://…" aria-label="Resource URL" className="h-10 rounded-lg border border-slate-300 px-3 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"/>
+                <Button type="submit" size="sm" loading={savingResource} icon={<Plus className="w-4 h-4"/>}>Add link</Button>
+              </form>
+              {resources.length === 0 ? <p className="py-8 text-center text-sm text-slate-500">No shared file links yet.</p> : <div className="divide-y divide-slate-100">
+                {resources.map(resource => <div key={resource.id} className="flex items-center gap-3 py-3">
+                  <FileText className="h-5 w-5 shrink-0 text-indigo-600"/>
+                  <div className="min-w-0 flex-1">
+                    <a href={resource.url} target="_blank" rel="noreferrer" className="block truncate text-sm font-medium text-indigo-700 hover:underline">{resource.title}</a>
+                    <p className="text-xs text-slate-500">Shared by {resource.owner.name} · {new Date(resource.createdAt).toLocaleDateString()}</p>
+                  </div>
+                  {(String(resource.owner.id) === String(user.id) || String(collab.lead.id) === String(user.id)) && <Button size="xs" variant="ghost" loading={deletingResourceId === resource.id} onClick={() => deleteResource(resource)}>Remove</Button>}
+                </div>)}
+              </div>}
             </Card>
           </div>)}
 
         {tab === 'activity' && (<div className="p-6 max-w-3xl mx-auto fade-in">
             <Card>
               <h3 className="font-semibold text-slate-900 font-display mb-4">Recent Activity</h3>
-              <div className="space-y-4">
-                {collab.recentActivity.map((item, i) => (<div key={item.id} className="flex items-start gap-3">
-                    <Avatar student={item.student} size="sm"/>
-                    <div className="flex-1">
-                      <p className="text-sm text-slate-700">
-                        <span className="font-semibold">{item.student.name}</span>{' '}
-                        <span className="text-slate-500">{item.action}</span>
-                      </p>
-                      <p className="text-xs text-slate-400 mt-0.5">{item.timestamp}</p>
-                    </div>
-                    <div className={`w-2 h-2 rounded-full mt-2 shrink-0 ${item.type === 'task' ? 'bg-emerald-500' : item.type === 'file' ? 'bg-indigo-500' : 'bg-amber-500'}`}/>
-                  </div>))}
-              </div>
+              {activity.length === 0 ? <p className="text-sm text-slate-500">No activity recorded yet.</p> : <div className="space-y-4">
+                {activity.map(item => <div key={item.id} className="flex items-start gap-3">
+                  <Avatar student={item.user} size="sm"/>
+                  <div className="flex-1">
+                    <p className="text-sm text-slate-700"><span className="font-semibold">{item.user.name}</span> <span className="text-slate-500">{item.summary}</span></p>
+                    <p className="mt-0.5 text-xs text-slate-400">{new Date(item.createdAt).toLocaleString()}</p>
+                  </div>
+                </div>)}
+              </div>}
             </Card>
           </div>)}
       </div>

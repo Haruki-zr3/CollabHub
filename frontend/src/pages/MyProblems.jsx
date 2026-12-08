@@ -1,20 +1,41 @@
 import React, { useEffect, useState } from 'react';
-import { Avatar, Badge, Button, DifficultyBadge, ProblemStatusBadge, SkillTag, EmptyState } from '../components/ui';
-import { Plus, Eye, Users, Calendar, Edit, Trash2, FileText } from 'lucide-react';
+import { Badge, Button, DifficultyBadge, ProblemStatusBadge, SkillTag } from '../components/ui';
+import { Plus, Eye, Users, Calendar, Edit, Trash2 } from 'lucide-react';
 import { apiRequest } from '../api';
 import { useAuth } from '../context/AuthContext';
 export default function MyProblems({ navigate }) {
     const { user } = useAuth();
     const [myProblems, setMyProblems] = useState([]);
     const [filter, setFilter] = useState('all');
+    const [loading, setLoading] = useState(true);
+    const [error, setError] = useState('');
+    const [deletingId, setDeletingId] = useState(null);
     useEffect(() => {
-        if (!user) return;
+        if (!user) {
+            setLoading(false);
+            return;
+        }
         apiRequest('/problems')
             .then(allProblems => setMyProblems(allProblems.filter(problem => String(problem.postedBy?.id) === String(user.id))))
-            .catch(() => setMyProblems([]));
+            .catch(err => setError(err.message))
+            .finally(() => setLoading(false));
     }, [user]);
+    async function deleteProblem(problemId) {
+        if (!window.confirm('Delete this problem and its collaboration workspace? This cannot be undone.')) return;
+        setDeletingId(problemId);
+        setError('');
+        try {
+            await apiRequest(`/problems/${problemId}?user_id=${encodeURIComponent(user.id)}`, { method: 'DELETE' });
+            setMyProblems(problems => problems.filter(problem => String(problem.id) !== String(problemId)));
+        } catch (requestError) {
+            setError(requestError.message);
+        } finally {
+            setDeletingId(null);
+        }
+    }
     const displayed = filter === 'all' ? myProblems : myProblems.filter(p => p.status === filter);
     return (<div className="p-6 max-w-[1200px] mx-auto">
+      {error && <p role="alert" className="mb-4 rounded-lg bg-red-50 px-4 py-3 text-sm text-red-700">{error}</p>}
       <div className="flex items-center justify-between mb-6">
         <div className="flex gap-1 bg-slate-100 p-1 rounded-lg">
           {['all', 'open', 'in-progress', 'solved'].map(f => (<button key={f} onClick={() => setFilter(f)} className={`px-3 py-1.5 rounded-md text-sm font-medium transition-all capitalize ${filter === f ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600 hover:text-slate-900'}`}>
@@ -26,7 +47,7 @@ export default function MyProblems({ navigate }) {
         </Button>
       </div>
 
-      <div className="space-y-4">
+      {loading ? <p className="py-16 text-center text-sm text-slate-500">Loading your problems…</p> : <div className="space-y-4">
         {displayed.map(problem => {
             const daysLeft = Math.ceil((new Date(problem.deadline).getTime() - Date.now()) / (1000 * 60 * 60 * 24));
             return (<div key={problem.id} className="bg-white rounded-xl border border-slate-200 p-5 hover:shadow-sm transition-all">
@@ -57,8 +78,11 @@ export default function MyProblems({ navigate }) {
                   <Button size="sm" variant="outline" onClick={() => navigate('problem-details', { problemId: problem.id })}>
                     View
                   </Button>
-                  <Button size="sm" variant="ghost" icon={<Edit className="w-3.5 h-3.5"/>}>
+                  <Button size="sm" variant="ghost" icon={<Edit className="w-3.5 h-3.5"/>} onClick={() => navigate('post-problem', { problemId: problem.id })}>
                     Edit
+                  </Button>
+                  <Button size="sm" variant="ghost" className="text-red-600 hover:bg-red-50" icon={<Trash2 className="w-3.5 h-3.5"/>} loading={deletingId === problem.id} onClick={() => deleteProblem(problem.id)}>
+                    Delete
                   </Button>
                 </div>
               </div>
@@ -73,6 +97,6 @@ export default function MyProblems({ navigate }) {
             <p className="text-sm text-slate-500 mt-1">Post your first problem to start finding collaborators.</p>
             <Button size="sm" className="mt-4" onClick={() => navigate('post-problem')}>Post a Problem</Button>
           </div>)}
-      </div>
+      </div>}
     </div>);
 }

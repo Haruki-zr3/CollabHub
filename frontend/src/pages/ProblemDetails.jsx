@@ -1,63 +1,102 @@
 import React, { useEffect, useState } from 'react';
 import { useAuth } from '../context/AuthContext';
-import { problems } from '../data/mockData';
 import { Avatar, Badge, Button, DifficultyBadge, Modal, ProblemStatusBadge, ProgressBar, SkillTag } from '../components/ui';
-import { ArrowLeft, Users, Calendar, Eye, Clock, Bookmark, Share2, MessageSquare, CheckCircle, HandHelping, Info } from 'lucide-react';
-import { apiRequest } from '../api';
-const availabilityOptions = ['Weekdays', 'Weekends', 'Evenings', 'Flexible'];
+import { ArrowLeft, Users, Calendar, Eye, Clock, Bookmark, Share2, MessageSquare, CheckCircle, HandHelping } from 'lucide-react';
+import { apiRequest, withUserId } from '../api';
 export default function ProblemDetails({ navigate, context }) {
     const { user } = useAuth();
-    const [problem, setProblem] = useState(problems.find(p => p.id === context.problemId) || problems[0]);
+    const userId = user?.id;
+    const [problem, setProblem] = useState(null);
+    const [similarProblems, setSimilarProblems] = useState([]);
+    const [loading, setLoading] = useState(true);
     const [error, setError] = useState('');
-    useEffect(() => {
-        apiRequest(`/problems/${context.problemId}`).then(setProblem).catch(err => setError(err.message));
-    }, [context.problemId]);
-    const [showModal, setShowModal] = useState(false);
-    const [offerSent, setOfferSent] = useState(false);
-    const [showSuccess, setShowSuccess] = useState(false);
+    const [requestStatus, setRequestStatus] = useState(null);
+    const [requestLoading, setRequestLoading] = useState(false);
     const [collaborationId, setCollaborationId] = useState(null);
-    // modal state
-    const [helpMessage, setHelpMessage] = useState('');
-    const [selectedSkills, setSelectedSkills] = useState([]);
-    const [availability, setAvailability] = useState([]);
-    const daysLeft = Math.ceil((new Date(problem.deadline).getTime() - Date.now()) / (1000 * 60 * 60 * 24));
-    function toggleSkill(s) {
-        setSelectedSkills(ss => ss.includes(s) ? ss.filter(x => x !== s) : [...ss, s]);
-    }
-    function toggleAvail(a) {
-        setAvailability(aa => aa.includes(a) ? aa.filter(x => x !== a) : [...aa, a]);
-    }
-    function sendOffer() {
-        apiRequest(`/collaborations/problems/${problem.id}/join?user_id=${user.id}`, {
-            method: 'POST',
-            body: JSON.stringify({ message: helpMessage }),
-        }).then(({ id, collaboratorsJoined }) => {
-            setCollaborationId(id);
-            setProblem(current => ({ ...current, collaboratorsJoined }));
-            setOfferSent(true);
+    useEffect(() => {
+        setLoading(true);
+        setError('');
+        setRequestStatus(null);
+        if (!context.problemId) {
+            setError('Problem not found.');
+            setLoading(false);
+            return;
+        }
+        let current = true;
+        Promise.all([
+            apiRequest(`/problems/${context.problemId}`),
+            apiRequest('/problems'),
+            userId ? apiRequest(withUserId(`/collaborations/problems/${context.problemId}/request`, userId)) : Promise.resolve(null),
+        ])
+            .then(([selected, allProblems, ownRequest]) => {
+                if (!current) return;
+                setProblem(selected);
+                setSimilarProblems(allProblems);
+                setRequestStatus(ownRequest?.status ?? null);
+                setCollaborationId(ownRequest?.collaborationId ?? null);
+            })
+            .catch(err => {
+                if (current) setError(err.message);
+            })
+            .finally(() => {
+                if (current) setLoading(false);
+            });
+        return () => { current = false; };
+    }, [context.problemId, userId]);
+    const [showModal, setShowModal] = useState(false);
+    const [showRequestSent, setShowRequestSent] = useState(false);
+    const [bookmarked, setBookmarked] = useState(false);
+    const [shareCopied, setShareCopied] = useState(false);
+    useEffect(() => {
+        if (!problem) return;
+        try {
+            const bookmarks = JSON.parse(localStorage.getItem('collabhub:bookmarks') || '[]');
+            setBookmarked(bookmarks.includes(String(problem.id)));
+        } catch {
+            setError('Unable to read saved problems from this browser.');
+        }
+    }, [problem]);
+    async function sendOffer() {
+        if (!user || requestLoading) return;
+        setRequestLoading(true);
+        setError('');
+        try {
+            const result = await apiRequest(`/collaborations/problems/${problem.id}/join?user_id=${user.id}`, {
+                method: 'POST',
+            });
+            setRequestStatus(result.status);
+            setCollaborationId(result.collaborationId ?? null);
             setShowModal(false);
-            setShowSuccess(true);
-        }).catch(err => setError(err.message));
+            if (result.status === 'pending') setShowRequestSent(true);
+        } catch (requestError) {
+            setError(requestError.message);
+        } finally {
+            setRequestLoading(false);
+        }
     }
-    if (showSuccess) {
-        return (<div className="p-6 max-w-2xl mx-auto flex flex-col items-center justify-center min-h-[60vh] text-center">
-        <div className="w-16 h-16 rounded-2xl bg-emerald-50 flex items-center justify-center mb-6">
-          <CheckCircle className="w-8 h-8 text-emerald-500"/>
-        </div>
-        <h2 className="text-2xl font-bold text-slate-900 font-display mb-2">You joined the workspace!</h2>
-        <p className="text-slate-500 max-w-sm mb-8">
-          You have been added to this collaboration workspace. The problem owner has been notified.
-        </p>
-        <div className="flex gap-3">
-          <Button variant="outline" onClick={() => { setShowSuccess(false); navigate('discover'); }}>
-            Browse More Problems
-          </Button>
-          <Button onClick={() => navigate('workspace', { collaborationId })}>
-            Open Workspace
-          </Button>
-        </div>
-      </div>);
+    function toggleBookmark() {
+        try {
+            const bookmarks = JSON.parse(localStorage.getItem('collabhub:bookmarks') || '[]');
+            const nextBookmarks = bookmarked
+                ? bookmarks.filter(id => id !== String(problem.id))
+                : [...new Set([...bookmarks, String(problem.id)])];
+            localStorage.setItem('collabhub:bookmarks', JSON.stringify(nextBookmarks));
+            setBookmarked(!bookmarked);
+        } catch {
+            setError('Unable to save this problem in your browser.');
+        }
     }
+    async function shareProblem() {
+        try {
+            await navigator.clipboard.writeText(window.location.href);
+            setShareCopied(true);
+        } catch {
+            setError('Unable to copy the problem link. Check browser clipboard permissions.');
+        }
+    }
+    if (loading) return <p className="p-8 text-center text-sm text-slate-500">Loading problem…</p>;
+    if (!problem) return <div className="p-8 text-center"><p role="alert" className="text-sm text-red-700">{error || 'Problem not found.'}</p><Button className="mt-4" onClick={() => navigate('discover')}>Back to Discover</Button></div>;
+    const daysLeft = Math.ceil((new Date(problem.deadline).getTime() - Date.now()) / (1000 * 60 * 60 * 24));
     return (<div className="p-6 max-w-5xl mx-auto">
       {error && <p className="mb-4 rounded-lg bg-amber-50 px-4 py-3 text-sm text-amber-700">{error}</p>}
       {/* Back */}
@@ -81,14 +120,15 @@ export default function ProblemDetails({ navigate, context }) {
                 <p className="text-sm text-slate-500">{problem.branch}</p>
               </div>
               <div className="flex gap-2 shrink-0">
-                <button className="w-8 h-8 rounded-lg border border-slate-200 flex items-center justify-center hover:bg-slate-50 text-slate-500 transition-colors">
-                  <Bookmark className="w-4 h-4"/>
+                <button aria-label={bookmarked ? 'Remove bookmark' : 'Bookmark problem'} onClick={toggleBookmark} className={`w-8 h-8 rounded-lg border border-slate-200 flex items-center justify-center hover:bg-slate-50 transition-colors ${bookmarked ? 'text-indigo-600' : 'text-slate-500'}`}>
+                  <Bookmark className={`w-4 h-4 ${bookmarked ? 'fill-current' : ''}`}/>
                 </button>
-                <button className="w-8 h-8 rounded-lg border border-slate-200 flex items-center justify-center hover:bg-slate-50 text-slate-500 transition-colors">
+                <button aria-label="Copy problem link" onClick={shareProblem} className="w-8 h-8 rounded-lg border border-slate-200 flex items-center justify-center hover:bg-slate-50 text-slate-500 transition-colors">
                   <Share2 className="w-4 h-4"/>
                 </button>
               </div>
             </div>
+            {shareCopied && <p className="mb-3 text-xs text-emerald-700">Problem link copied.</p>}
 
             <div className="flex flex-wrap gap-4 text-sm text-slate-500 pb-4 border-b border-slate-100 mb-5">
               <span className="flex items-center gap-1.5">
@@ -160,17 +200,26 @@ export default function ProblemDetails({ navigate, context }) {
               </div>
               <ProgressBar value={problem.collaboratorsJoined} max={problem.collaboratorsNeeded} size="md"/>
             </div>
-            {problem.status === 'open' ? (<>
+            {problem.status === 'open' || requestStatus === 'pending' || requestStatus === 'accepted' ? (<>
                 <p className="text-sm text-slate-500 mb-4">
                   {problem.collaboratorsNeeded - problem.collaboratorsJoined} more{' '}
                   {problem.collaboratorsNeeded - problem.collaboratorsJoined === 1 ? 'person' : 'people'} needed
                 </p>
-                {offerSent ? (<div className="flex items-center gap-2 text-sm text-emerald-700 bg-emerald-50 rounded-lg px-4 py-3">
-                    <CheckCircle className="w-4 h-4 shrink-0"/>
-                    Joined the workspace
-                  </div>) : (<Button className="w-full" icon={<HandHelping className="w-4 h-4"/>} onClick={() => setShowModal(true)}>
-                    I Can Help
-                  </Button>)}
+                {String(problem.postedBy.id) === String(user?.id) ? <p className="text-sm text-slate-500">You posted this problem.</p> :
+                  requestStatus === 'accepted' ? <div className="space-y-3">
+                    <p className="rounded-lg bg-emerald-50 px-3 py-2 text-sm font-medium text-emerald-800">Your request was accepted. You are a member.</p>
+                    <Button className="w-full" disabled={!collaborationId} onClick={() => navigate('workspace', { collaborationId })}>Open Workspace</Button>
+                  </div> :
+                  requestStatus === 'pending' ? <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-center">
+                    <p className="text-sm font-bold text-amber-900">Request pending</p>
+                    <p className="mt-1 text-xs text-amber-800">The problem owner must accept before you can enter the workspace.</p>
+                  </div> :
+                  requestStatus === 'declined' ? <div className="space-y-2">
+                    <p className="text-center text-sm text-slate-600">Your previous request was declined. You may send another.</p>
+                    <Button className="w-full" icon={<HandHelping className="w-4 h-4"/>} onClick={() => setShowModal(true)}>Request Again</Button>
+                  </div> :
+                  user ? <Button className="w-full" icon={<HandHelping className="w-4 h-4"/>} onClick={() => setShowModal(true)}>Request to Join</Button> :
+                  <Button className="w-full" onClick={() => navigate('login')}>Sign in to request</Button>}
               </>) : (<Badge variant={problem.status === 'in-progress' ? 'indigo' : 'slate'} dot className="w-full justify-center py-2">
                 {problem.status === 'in-progress' ? 'Being solved' : 'Problem solved'}
               </Badge>)}
@@ -192,90 +241,39 @@ export default function ProblemDetails({ navigate, context }) {
           {/* Similar problems */}
           <div className="bg-white rounded-xl border border-slate-200 p-5">
             <h3 className="font-semibold text-slate-900 font-display mb-3">Similar problems</h3>
-            {problems.filter(p => p.id !== problem.id && p.type === problem.type).slice(0, 2).map(p => (<button key={p.id} onClick={() => navigate('problem-details', { problemId: p.id })} className="w-full text-left group mb-3 last:mb-0">
+            {similarProblems.filter(p => String(p.id) !== String(problem.id) && p.type === problem.type).slice(0, 2).map(p => (<button key={p.id} onClick={() => navigate('problem-details', { problemId: p.id })} className="w-full text-left group mb-3 last:mb-0">
                 <p className="text-sm font-medium text-slate-800 group-hover:text-indigo-600 transition-colors line-clamp-2 leading-snug">{p.title}</p>
                 <p className="text-xs text-slate-400 mt-0.5">{p.branch}</p>
               </button>))}
+            {similarProblems.filter(p => String(p.id) !== String(problem.id) && p.type === problem.type).length === 0 && <p className="text-sm text-slate-500">No similar problems found.</p>}
           </div>
         </div>
       </div>
 
-      {/* "I Can Help" modal */}
-      <Modal open={showModal} onClose={() => setShowModal(false)} title="I Can Help" width="lg">
+      <Modal open={showModal} onClose={() => setShowModal(false)} title="Join collaboration">
         <div className="space-y-5">
-          {/* Subtitle */}
-          <p className="text-slate-500 text-sm -mt-2">Let the problem owner know how you can help.</p>
-
-          {/* Problem summary */}
           <div className="bg-slate-50 rounded-xl p-4 border border-slate-200">
             <p className="text-xs font-semibold text-slate-400 uppercase tracking-wide mb-1">Problem</p>
-            <h4 className="font-semibold text-slate-900 text-sm leading-snug mb-1">{problem.title}</h4>
-            <div className="flex items-center gap-2 mt-2">
-              <Avatar student={problem.postedBy} size="xs"/>
-              <span className="text-xs text-slate-500">Posted by {problem.postedBy.name} · {problem.branch}</span>
-            </div>
-            <div className="flex flex-wrap gap-1 mt-3">
-              {problem.skills.map((s, i) => <SkillTag key={s} skill={s} index={i}/>)}
-            </div>
+            <h4 className="font-semibold text-slate-900 text-sm leading-snug">{problem.title}</h4>
+            <p className="text-xs text-slate-500 mt-1">Posted by {problem.postedBy.name} · {problem.branch}</p>
           </div>
-
-          {/* How can you help */}
-          <div>
-            <label className="text-sm font-semibold text-slate-800 block mb-1.5">How can you help?</label>
-            <textarea value={helpMessage} onChange={e => setHelpMessage(e.target.value)} rows={4} placeholder="Briefly explain what you can contribute or how you can help solve this problem…" className="w-full rounded-xl border border-slate-300 text-sm px-4 py-3 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-transparent resize-none placeholder:text-slate-400 hover:border-slate-400 transition-colors"/>
-            <p className="text-xs text-slate-400 mt-1">{helpMessage.length}/500</p>
-          </div>
-
-          {/* Relevant skills from profile */}
-          <div>
-            <label className="text-sm font-semibold text-slate-800 block mb-2">Relevant skills</label>
-            <p className="text-xs text-slate-500 mb-2.5">Select skills from your profile that apply to this problem.</p>
-            <div className="flex flex-wrap gap-2">
-              {(user?.skills ?? []).length === 0 && (<p className="text-sm text-slate-400 italic">No skills added yet. Add skills in your profile to show them here.</p>)}
-              {(user?.skills ?? []).map((skill, i) => {
-            const active = selectedSkills.includes(skill);
-            const relevant = problem.skills.includes(skill);
-            return (<button key={skill} onClick={() => toggleSkill(skill)} className={`px-3 py-1.5 rounded-full text-sm font-medium border transition-all ${active
-                    ? 'bg-indigo-600 text-white border-indigo-600'
-                    : relevant
-                        ? 'bg-indigo-50 text-indigo-700 border-indigo-300 hover:bg-indigo-100'
-                        : 'bg-white text-slate-600 border-slate-300 hover:border-slate-400'}`}>
-                    {relevant && !active && <span className="mr-1 text-indigo-500">★</span>}
-                    {skill}
-                  </button>);
-        })}
-            </div>
-            <p className="text-xs text-indigo-600 mt-2">★ Matches required skills</p>
-          </div>
-
-          {/* Availability */}
-          <div>
-            <label className="text-sm font-semibold text-slate-800 block mb-2">Your availability</label>
-            <div className="grid grid-cols-2 gap-2">
-              {availabilityOptions.map(opt => {
-            const active = availability.includes(opt);
-            return (<button key={opt} onClick={() => toggleAvail(opt)} className={`px-4 py-2.5 rounded-xl text-sm font-medium border transition-all text-left ${active
-                    ? 'bg-indigo-50 text-indigo-700 border-indigo-400 ring-2 ring-indigo-200'
-                    : 'bg-white text-slate-700 border-slate-300 hover:border-slate-400'}`}>
-                    {active ? '✓ ' : ''}{opt}
-                  </button>);
-        })}
-            </div>
-          </div>
-
-          {/* Info note */}
-          <div className="flex items-start gap-2.5 bg-slate-50 border border-slate-200 rounded-xl px-4 py-3">
-            <Info className="w-4 h-4 text-slate-400 shrink-0 mt-0.5"/>
-            <p className="text-xs text-slate-500">Your profile and relevant skills will be shared with the problem owner.</p>
-          </div>
-
-          {/* Actions */}
+          <p className="text-sm text-slate-600">Your request will be sent to the problem owner. You can enter the workspace only after they accept.</p>
           <div className="flex gap-3 pt-1">
             <Button variant="outline" className="flex-1" onClick={() => setShowModal(false)}>Cancel</Button>
-            <Button className="flex-1" icon={<HandHelping className="w-4 h-4"/>} disabled={!helpMessage.trim()} onClick={sendOffer}>
-              Send Offer to Help
+            <Button className="flex-1" loading={requestLoading} icon={<HandHelping className="w-4 h-4"/>} onClick={sendOffer}>
+              Send Join Request
             </Button>
           </div>
+        </div>
+      </Modal>
+      <Modal open={showRequestSent} onClose={() => setShowRequestSent(false)} title="Request sent!">
+        <div className="space-y-4 text-center">
+          <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-indigo-50 text-indigo-600">
+            <CheckCircle className="h-7 w-7"/>
+          </div>
+          <p className="font-semibold text-slate-900">Your request is with the problem owner.</p>
+          <p className="text-sm text-slate-600">You’ll be notified when they accept or decline. Workspace access is available only after acceptance.</p>
+          <Button className="w-full" onClick={() => setShowRequestSent(false)}>Got it</Button>
         </div>
       </Modal>
     </div>);

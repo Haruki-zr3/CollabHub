@@ -56,9 +56,15 @@ export function AuthProvider({ children }) {
     function setUser(u) {
         setUserState(u);
         if (u) localStorage.setItem('collabhub_user', JSON.stringify(u));
+        else localStorage.removeItem('collabhub_user');
     }
     function updateUser(partial) {
-        setUserState(prev => (prev ? { ...prev, ...partial } : prev));
+        setUserState(prev => {
+            if (!prev) return prev;
+            const updated = { ...prev, ...partial };
+            localStorage.setItem('collabhub_user', JSON.stringify(updated));
+            return updated;
+        });
     }
     function clearUser() {
         setUserState(null);

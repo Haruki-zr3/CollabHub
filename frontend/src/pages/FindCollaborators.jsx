@@ -1,13 +1,18 @@
 import React, { useEffect, useState } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { Avatar, Badge, Button, SearchInput, SkillTag, StatusDot } from '../components/ui';
-import { Filter, Star, CheckCircle, MessageSquare, Link2, GitBranch as GithubIcon } from 'lucide-react';
+import { Filter, MessageSquare, Link2, GitBranch as GithubIcon } from 'lucide-react';
 import { apiRequest } from '../api';
 const allBranches = ['All Branches', 'Computer Science', 'Electronics & Communication', 'Mechanical Engineering', 'Data Science', 'Civil Engineering', 'Biotechnology'];
 const allYears = ['All Years', '1st Year', '2nd Year', '3rd Year', '4th Year', 'Postgraduate'];
-const allAvail = ['All', 'Available', 'Busy'];
+const allAvail = ['All', 'Available', 'Busy', 'Unavailable'];
+function getCompatibility(user, student) {
+    const userTerms = new Set([...(user?.skills || []), ...(user?.interests || [])].map(value => value.toLowerCase()));
+    const studentTerms = [...new Set([...(student.skills || []), ...(student.interests || [])].map(value => value.toLowerCase()))];
+    if (studentTerms.length === 0 || userTerms.size === 0) return 0;
+    return Math.round(studentTerms.filter(term => userTerms.has(term)).length / studentTerms.length * 100);
+}
 function StudentCard({ student, navigate }) {
-    const [invited, setInvited] = useState(false);
     return (<div className="bg-white rounded-xl border border-slate-200 p-5 hover:shadow-md hover:border-slate-300 transition-all student-card">
       {/* Header */}
       <div className="flex items-start gap-4 mb-4">
@@ -22,7 +27,7 @@ function StudentCard({ student, navigate }) {
               <p className="text-sm text-slate-500">{student.branch}</p>
               <p className="text-xs text-slate-400 mt-0.5">Year {student.year} · {student.location}</p>
             </div>
-            {student.compatibility && (<div className="shrink-0 text-center">
+            {student.compatibility != null && (<div className="shrink-0 text-center">
                 <div className="w-12 h-12 rounded-full border-2 border-indigo-500 flex items-center justify-center bg-indigo-50">
                   <span className="text-sm font-bold text-indigo-700">{student.compatibility}%</span>
                 </div>
@@ -68,29 +73,28 @@ function StudentCard({ student, navigate }) {
       <div className="flex items-center gap-2 mb-4">
         <StatusDot status={student.availability} showLabel/>
         <span className="text-xs text-slate-400">·</span>
-        <span className="text-xs text-slate-500">CGPA {student.cgpa == null ? 'Not provided' : student.cgpa.toFixed(1)}</span>
+        <span className="text-xs text-slate-500">CGPA {student.privacySettings?.showCGPA === false ? 'Private' : student.cgpa == null ? 'Not provided' : Number(student.cgpa).toFixed(1)}</span>
         {student.github && (<>
             <span className="text-xs text-slate-400 ml-auto">·</span>
-            <a href="#" className="text-slate-400 hover:text-slate-700 transition-colors"><GithubIcon className="w-3.5 h-3.5"/></a>
+            <a href={/^https?:\/\//i.test(student.github) ? student.github : `https://github.com/${student.github}`} target="_blank" rel="noreferrer" aria-label={`${student.name}'s GitHub`} className="text-slate-400 hover:text-slate-700 transition-colors"><GithubIcon className="w-3.5 h-3.5"/></a>
           </>)}
-        {student.linkedin && (<a href="#" className="text-slate-400 hover:text-blue-600 transition-colors"><Link2 className="w-3.5 h-3.5"/></a>)}
+        {student.linkedin && (<a href={/^https?:\/\//i.test(student.linkedin) ? student.linkedin : `https://www.linkedin.com/in/${student.linkedin}`} target="_blank" rel="noreferrer" aria-label={`${student.name}'s LinkedIn`} className="text-slate-400 hover:text-blue-600 transition-colors"><Link2 className="w-3.5 h-3.5"/></a>)}
       </div>
 
       <div className="flex gap-2">
         <Button variant="outline" size="sm" className="flex-1" icon={<MessageSquare className="w-4 h-4"/>} onClick={() => navigate('messages')}>
           Message
         </Button>
-        {invited ? (<Button size="sm" className="flex-1" variant="secondary" icon={<CheckCircle className="w-4 h-4"/>}>
-            Offer Sent
-          </Button>) : (<Button size="sm" className="flex-1" onClick={() => setInvited(true)}>
-            Ask to Help Together
-          </Button>)}
+        <Button size="sm" className="flex-1" onClick={() => navigate('profile', { studentId: student.id, returnPage: 'find-collaborators' })}>
+          View Profile
+        </Button>
       </div>
     </div>);
 }
 export default function FindCollaborators({ navigate }) {
     const { user } = useAuth();
     const [students, setStudents] = useState([]);
+    const [loading, setLoading] = useState(true);
     const [loadError, setLoadError] = useState('');
     const [search, setSearch] = useState('');
     const [branch, setBranch] = useState('All Branches');
@@ -98,10 +102,16 @@ export default function FindCollaborators({ navigate }) {
     const [avail, setAvail] = useState('All');
     const [sort, setSort] = useState('compatibility');
     useEffect(() => {
+        if (!user) {
+            setLoading(false);
+            return;
+        }
+        let current = true;
         apiRequest('/users')
             .then(users => {
+                if (!current) return;
                 setStudents(users
-                    .filter(student => !user || String(student.id) !== String(user.id))
+                    .filter(student => String(student.id) !== String(user.id) && student.privacySettings?.profileVisible !== false)
                     .map(student => ({
                         ...student,
                         skills: student.skills || [],
@@ -109,14 +119,21 @@ export default function FindCollaborators({ navigate }) {
                         availability: student.availability || 'available',
                         location: student.location || 'SMVDU',
                         cgpa: student.cgpa,
+                        compatibility: getCompatibility(user, student),
                     })));
             })
-            .catch(err => setLoadError(err.message));
+            .catch(err => {
+                if (current) setLoadError(err.message);
+            })
+            .finally(() => {
+                if (current) setLoading(false);
+            });
+        return () => { current = false; };
     }, [user]);
     const filtered = students.filter(s => {
-        if (search && !s.name.toLowerCase().includes(search.toLowerCase()) && !s.skills.some(sk => sk.toLowerCase().includes(search.toLowerCase())))
+        if (search && !`${s.name} ${s.bio || ''} ${s.skills.join(' ')} ${s.interests.join(' ')}`.toLowerCase().includes(search.toLowerCase()))
             return false;
-        if (branch !== 'All Branches' && !s.branch.includes(branch.split(' ')[0]))
+        if (branch !== 'All Branches' && !s.branch.toLowerCase().includes(branch.split(' ')[0].toLowerCase()))
             return false;
         if (year !== 'All Years' && !year.toLowerCase().includes(String(s.year)))
             return false;
@@ -155,7 +172,7 @@ export default function FindCollaborators({ navigate }) {
       {loadError && <p className="mb-5 rounded-lg bg-amber-50 px-4 py-3 text-sm text-amber-700">{loadError}</p>}
       <p className="text-sm text-slate-500 mb-5">{filtered.length} students found</p>
 
-      {filtered.length === 0 ? (<div className="text-center py-20">
+      {loading ? <p className="py-20 text-center text-sm text-slate-500">Loading students…</p> : filtered.length === 0 ? (<div className="text-center py-20">
           <div className="w-14 h-14 rounded-2xl bg-slate-100 flex items-center justify-center text-slate-400 mx-auto mb-4">
             <Filter className="w-7 h-7"/>
           </div>

@@ -7,7 +7,7 @@ import { apiRequest } from '../api';
 const features = [
     { icon: <Lightbulb className="w-5 h-5"/>, color: 'bg-amber-50 text-amber-600', title: 'Post Academic Problems', desc: 'Share research questions, technical challenges, and project needs that you cannot solve alone.' },
     { icon: <Users className="w-5 h-5"/>, color: 'bg-indigo-50 text-indigo-600', title: 'Smart Collaborator Matching', desc: 'Our algorithm matches you with students based on skills, availability, and academic compatibility.' },
-    { icon: <CheckCircle className="w-5 h-5"/>, color: 'bg-emerald-50 text-emerald-600', title: 'Structured Workspaces', desc: 'Collaborate in dedicated project workspaces with tasks, discussions, files, and progress tracking.' },
+    { icon: <CheckCircle className="w-5 h-5"/>, color: 'bg-emerald-50 text-emerald-600', title: 'Structured Workspaces', desc: 'Organize tasks and track project progress in a dedicated collaboration workspace.' },
     { icon: <Globe className="w-5 h-5"/>, color: 'bg-sky-50 text-sky-600', title: 'Cross-Department Collaboration', desc: 'Break silos between SMVDU departments. Connect CSE students with Mechanical engineers, or Math with ECE.' },
     { icon: <Star className="w-5 h-5"/>, color: 'bg-violet-50 text-violet-600', title: 'Contribution Tracking', desc: 'Build a verifiable academic portfolio. Every solved problem and contribution is tracked on your profile.' },
     { icon: <MessageSquare className="w-5 h-5"/>, color: 'bg-pink-50 text-pink-600', title: 'Integrated Communication', desc: 'Built-in messaging keeps all your collaboration conversations organized in one place.' },
@@ -15,40 +15,36 @@ const features = [
 const steps = [
     { n: '01', title: 'Post Your Problem', desc: 'Describe your academic or technical challenge, add required skills, and set a collaboration deadline.' },
     { n: '02', title: 'Find Your Team', desc: 'Review matched collaborator profiles, check compatibility scores, and invite the right people.' },
-    { n: '03', title: 'Build Together', desc: 'Work in a shared workspace with Kanban boards, file sharing, and real-time discussion threads.' },
-];
-const testimonials = [
-    { name: 'Priya Patel', branch: 'ECE, Year 2 · SMVDU', quote: 'CollabHub helped me find a CS student to work on my IoT project in less than a week. The skill matching is surprisingly accurate.', initials: 'PP', color: '#7C3AED' },
-    { name: 'Rohan Kumar', branch: 'Mechanical Engineering, Year 4 · SMVDU', quote: 'I solved a structural simulation problem that had been stuck for months by collaborating with a CS student through CollabHub. Game changer.', initials: 'RK', color: '#059669' },
-    { name: 'Sneha Reddy', branch: 'Mathematics, Year 3 · SMVDU', quote: 'The workspace feature is excellent. We managed our entire research paper through CollabHub — tasks, discussions, files, everything in one place.', initials: 'SR', color: '#DC2626' },
-];
-const sampleProblems = [
-    { title: 'ML Model for Crop Disease Detection', branch: 'CS × Agriculture', skills: ['Python', 'TensorFlow', 'CV'], status: 'open', collab: '2/4' },
-    { title: 'IoT Campus Energy Monitoring', branch: 'ECE × CS', skills: ['IoT', 'ESP32', 'React'], status: 'open', collab: '1/3' },
-    { title: 'NLP for Code-Switching Detection', branch: 'CS × Linguistics', skills: ['PyTorch', 'NLP', 'HuggingFace'], status: 'in-progress', collab: '2/3' },
+    { n: '03', title: 'Build Together', desc: 'Track tasks and project progress together in your collaboration workspace.' },
 ];
 export default function Landing({ navigate }) {
     const { user } = useAuth();
     const [activeStep, setActiveStep] = useState(null);
-    const [featuredProblems, setFeaturedProblems] = useState(sampleProblems);
+    const [featuredProblems, setFeaturedProblems] = useState([]);
+    const [liveStats, setLiveStats] = useState({ students: 0, solved: 0, departments: 0 });
+    const [loadingProblems, setLoadingProblems] = useState(true);
+    const [loadError, setLoadError] = useState('');
     useEffect(() => {
-        apiRequest('/problems')
-            .then(problemList => {
-                const liveProblems = problemList
+        let current = true;
+        Promise.all([apiRequest('/problems'), apiRequest('/users')])
+            .then(([problemList, userList]) => {
+                if (!current) return;
+                setFeaturedProblems(problemList
                     .filter(problem => problem.status === 'open' || problem.status === 'in-progress')
-                    .slice(0, 3)
-                    .map(problem => ({
-                        id: problem.id,
-                        title: problem.title,
-                        branch: problem.branch,
-                        skills: problem.skills || [],
-                        status: problem.status,
-                        collab: `${problem.collaboratorsJoined}/${problem.collaboratorsNeeded}`,
-                    }));
-                if (liveProblems.length > 0)
-                    setFeaturedProblems(liveProblems);
+                    .slice(0, 3));
+                setLiveStats({
+                    students: userList.length,
+                    solved: problemList.filter(problem => problem.status === 'solved').length,
+                    departments: new Set(userList.map(student => student.branch).filter(Boolean)).size,
+                });
             })
-            .catch(() => {});
+            .catch(error => {
+                if (current) setLoadError(error.message);
+            })
+            .finally(() => {
+                if (current) setLoadingProblems(false);
+            });
+        return () => { current = false; };
     }, []);
     const chartSteps = [
         { ...steps[0], path: 'M250 250 L85.45 155 A190 190 0 0 1 414.55 155 Z', position: { x: 145, y: 105, width: 210, height: 100 }, move: 'translate(0 -14)' },
@@ -97,9 +93,9 @@ export default function Landing({ navigate }) {
           {/* Stats */}
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-6 mt-20 max-w-3xl mx-auto">
             {[
-            { v: '90+', l: 'SMVDU students' },
-            { v: '12+', l: 'Problems solved' },
-            { v: '8', l: 'Departments' },
+            { v: liveStats.students, l: 'SMVDU students' },
+            { v: liveStats.solved, l: 'Problems solved' },
+            { v: liveStats.departments, l: 'Departments' },
             { v: '3', l: 'Collaboration steps' },
         ].map(stat => (<div key={stat.l} className="text-center">
                 <p className="text-3xl font-bold text-indigo-600 font-display">{stat.v}</p>
@@ -192,13 +188,14 @@ export default function Landing({ navigate }) {
             </Button>
           </div>
           <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
-            {featuredProblems.map((p, i) => (<div key={p.id || i} className="bg-white rounded-2xl border border-slate-200 p-5 hover:shadow-md hover:border-indigo-200 transition-all cursor-pointer" onClick={() => { navigate(user ? 'problem-details' : 'register', user ? { problemId: p.id } : undefined); }}>
+            {loadError && <p role="alert" className="col-span-full rounded-lg bg-red-50 px-4 py-3 text-sm text-red-700">{loadError}</p>}
+            {loadingProblems ? <p className="col-span-full py-10 text-center text-sm text-slate-500">Loading live problems…</p> : featuredProblems.length === 0 ? <p className="col-span-full py-10 text-center text-sm text-slate-500">No open problems are available right now.</p> : featuredProblems.map(p => (<div key={p.id} className="bg-white rounded-2xl border border-slate-200 p-5 hover:shadow-md hover:border-indigo-200 transition-all cursor-pointer" onClick={() => { navigate(user ? 'problem-details' : 'register', user ? { problemId: p.id } : undefined); }}>
                 <div className="flex items-start justify-between mb-3">
                   <span className={`text-xs font-medium px-2 py-0.5 rounded-full ring-1 ring-inset ${p.status === 'open' ? 'bg-emerald-50 text-emerald-700 ring-emerald-200' : 'bg-indigo-50 text-indigo-700 ring-indigo-200'}`}>
                     ● {p.status === 'open' ? 'Open' : 'In Progress'}
                   </span>
                   <span className="text-xs text-slate-500 flex items-center gap-1">
-                    <Users className="w-3 h-3"/> {p.collab}
+                    <Users className="w-3 h-3"/> {p.collaboratorsJoined}/{p.collaboratorsNeeded}
                   </span>
                 </div>
                 <h3 className="font-semibold text-slate-900 font-display mb-1 leading-snug">{p.title}</h3>
@@ -211,37 +208,11 @@ export default function Landing({ navigate }) {
         </div>
       </section>
 
-      {/* Testimonials */}
-      <section className="py-24 bg-slate-50 border-t border-slate-200">
-        <div className="max-w-7xl mx-auto px-6">
-          <div className="text-center mb-16">
-            <h2 className="text-4xl font-bold text-slate-900 font-display">SMVDU students love CollabHub</h2>
-          </div>
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-            {testimonials.map((t, i) => (<div key={i} className="bg-white rounded-2xl border border-slate-200 p-6">
-                <div className="flex mb-3">
-                  {Array.from({ length: 5 }).map((_, j) => (<Star key={j} className="w-4 h-4 fill-amber-400 text-amber-400"/>))}
-                </div>
-                <p className="text-slate-700 text-sm leading-relaxed mb-5">"{t.quote}"</p>
-                <div className="flex items-center gap-3">
-                  <div className="w-9 h-9 rounded-full flex items-center justify-center text-white font-semibold text-sm shrink-0" style={{ backgroundColor: t.color }}>
-                    {t.initials}
-                  </div>
-                  <div>
-                    <p className="text-sm font-semibold text-slate-900">{t.name}</p>
-                    <p className="text-xs text-slate-500">{t.branch}</p>
-                  </div>
-                </div>
-              </div>))}
-          </div>
-        </div>
-      </section>
-
       {/* CTA */}
       <section className="gradient-cta py-24">
         <div className="max-w-3xl mx-auto px-6 text-center">
           <h2 className="text-4xl font-bold text-white font-display mb-5">Ready to start helping each other?</h2>
-          <p className="text-indigo-200 mb-10 text-lg">Join 90+ SMVDU students already solving problems together across every department.</p>
+          <p className="text-indigo-200 mb-10 text-lg">Join the student community and collaborate across departments.</p>
           <div className="flex flex-col sm:flex-row gap-3 justify-center">
             <Button size="lg" variant="secondary" onClick={() => navigate('register')}>
               Create an account

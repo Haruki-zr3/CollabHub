@@ -1,10 +1,14 @@
 import React, { useEffect, useState } from 'react';
 import { useAuth } from '../context/AuthContext';
-import { problems, students, collaborations } from '../data/mockData';
 import { Avatar, AvatarGroup, Badge, Button, Card, ProgressBar, ProblemStatusBadge, SkillTag, StatCard, SearchInput } from '../components/ui';
-import { Users, FileText, CheckCircle, Zap, Clock, ArrowRight, Bell, MessageSquare, Plus, Calendar } from 'lucide-react';
+import { Users, FileText, CheckCircle, Zap, ArrowRight, Bell, Plus, Calendar } from 'lucide-react';
 import { apiRequest, withUserId } from '../api';
-const recentActivity = collaborations[0].recentActivity;
+function getCompatibility(user, student) {
+    const userTerms = new Set([...(user?.skills || []), ...(user?.interests || [])].map(value => value.toLowerCase()));
+    const studentTerms = [...new Set([...(student.skills || []), ...(student.interests || [])].map(value => value.toLowerCase()))];
+    if (!userTerms.size || !studentTerms.length) return 0;
+    return Math.round(studentTerms.filter(term => userTerms.has(term)).length / studentTerms.length * 100);
+}
 function getGreeting() {
     const h = new Date().getHours();
     if (h < 12)
@@ -18,29 +22,48 @@ export default function Dashboard({ navigate }) {
     const [search, setSearch] = useState('');
     const [problemList, setProblemList] = useState([]);
     const [myProblems, setMyProblems] = useState([]);
+    const [studentList, setStudentList] = useState([]);
     const [activeCollaborations, setActiveCollaborations] = useState([]);
     const [upcomingTasks, setUpcomingTasks] = useState([]);
+    const [recentActivity, setRecentActivity] = useState([]);
+    const [unreadNotifications, setUnreadNotifications] = useState(0);
+    const [loading, setLoading] = useState(true);
+    const [loadError, setLoadError] = useState('');
     useEffect(() => {
-        if (!user) return;
+        if (!user) {
+            setLoading(false);
+            return;
+        }
+        let current = true;
         Promise.all([
             apiRequest('/problems'),
             apiRequest(withUserId('/collaborations', user.id)),
             apiRequest(withUserId('/tasks', user.id)),
-        ]).then(([allProblems, collaborationsForUser, tasksForUser]) => {
+            apiRequest(withUserId('/collaborations/activity', user.id)),
+            apiRequest(withUserId('/notifications', user.id)),
+            apiRequest('/users'),
+        ]).then(([allProblems, collaborationsForUser, tasksForUser, activity, notifications, allStudents]) => {
+            if (!current) return;
             setProblemList(allProblems);
             setMyProblems(allProblems.filter(problem => String(problem.postedBy?.id) === String(user.id)));
             setActiveCollaborations(collaborationsForUser.filter(collaboration => collaboration.status === 'active'));
             setUpcomingTasks(tasksForUser.filter(task => task.status !== 'completed').slice(0, 4));
-        }).catch(() => {
-            setProblemList([]);
-            setMyProblems([]);
-            setActiveCollaborations([]);
-            setUpcomingTasks([]);
+            setRecentActivity(activity);
+            setUnreadNotifications(notifications.filter(notification => !notification.read).length);
+            setStudentList(allStudents.filter(student => String(student.id) !== String(user.id) && student.privacySettings?.profileVisible !== false)
+                .map(student => ({ ...student, compatibility: getCompatibility(user, student) }))
+                .sort((a, b) => b.compatibility - a.compatibility));
+        }).catch(error => {
+            if (current) setLoadError(error.message);
+        }).finally(() => {
+            if (current) setLoading(false);
         });
+        return () => { current = false; };
     }, [user]);
     const firstName = user?.name.split(' ')[0] ?? 'there';
-    const recommendedProblems = problemList.filter(p => p.status === 'open').slice(0, 3);
-    const recommendedStudents = students.filter(s => s.compatibility).slice(0, 1);
+    const matchesSearch = value => !search.trim() || value.toLowerCase().includes(search.trim().toLowerCase());
+    const recommendedProblems = problemList.filter(p => p.status === 'open' && matchesSearch(`${p.title} ${p.description} ${p.branch} ${(p.skills || []).join(' ')}`)).slice(0, 3);
+    const recommendedStudents = studentList.filter(student => matchesSearch(`${student.name} ${student.branch} ${(student.skills || []).join(' ')}`)).slice(0, 3);
     const priorityDotColor = {
         low: '#94A3B8',
         medium: '#0EA5E9',
@@ -55,6 +78,7 @@ export default function Dashboard({ navigate }) {
     };
     return (<div className="p-6 max-w-[1400px] mx-auto space-y-6">
       {/* Header */}
+      {loadError && <p role="alert" className="rounded-lg bg-red-50 px-4 py-3 text-sm text-red-700">{loadError}</p>}
       <div className="flex items-start justify-between">
         <div>
           <h2 className="text-2xl font-bold text-slate-900 font-display">
@@ -88,7 +112,7 @@ export default function Dashboard({ navigate }) {
             View all <ArrowRight className="w-3.5 h-3.5"/>
           </button>
         </div>
-        {activeCollaborations.length === 0 ? (<div className="bg-white rounded-xl border border-slate-200 border-dashed p-10 flex flex-col items-center text-center">
+        {loading ? <p className="py-8 text-center text-sm text-slate-500">Loading collaborations…</p> : activeCollaborations.length === 0 ? (<div className="bg-white rounded-xl border border-slate-200 border-dashed p-10 flex flex-col items-center text-center">
             <div className="w-12 h-12 rounded-2xl bg-indigo-50 flex items-center justify-center mb-3">
               <Users className="w-6 h-6 text-indigo-400"/>
             </div>
@@ -160,6 +184,7 @@ export default function Dashboard({ navigate }) {
                   </div>
                 </div>
               </Card>))}
+            {!loading && recommendedProblems.length === 0 && <p className="rounded-xl border border-dashed border-slate-200 p-6 text-sm text-slate-500">No matching open problems found.</p>}
           </div>
         </div>
 
@@ -187,6 +212,7 @@ export default function Dashboard({ navigate }) {
                   </div>
                 </div>
               </Card>))}
+            {!loading && recommendedStudents.length === 0 && <p className="rounded-xl border border-dashed border-slate-200 p-6 text-sm text-slate-500">No matching collaborators found.</p>}
           </div>
         </div>
       </div>
@@ -201,14 +227,14 @@ export default function Dashboard({ navigate }) {
               View all <ArrowRight className="w-3.5 h-3.5"/>
             </button>
           </div>
-          {(user?.tasksCompleted ?? 0) === 0 && upcomingTasks.length > 0 ? (<div className="bg-white rounded-xl border border-slate-200 border-dashed p-8 flex flex-col items-center text-center">
+          {loading ? <p className="py-8 text-center text-sm text-slate-500">Loading tasks…</p> : upcomingTasks.length === 0 ? (<div className="bg-white rounded-xl border border-slate-200 border-dashed p-8 flex flex-col items-center text-center">
               <div className="w-10 h-10 rounded-xl bg-slate-50 flex items-center justify-center mb-3">
                 <CheckCircle className="w-5 h-5 text-slate-300"/>
               </div>
               <p className="font-medium text-slate-600 mb-1 text-sm">No tasks assigned yet</p>
               <p className="text-xs text-slate-400">Join a collaboration to get tasks</p>
             </div>) : (<Card padding={false} className="overflow-hidden">
-              {upcomingTasks.slice(0, 1).map((task, i) => (<div key={task.id} className={`flex items-center gap-3 px-4 py-3 ${i > 0 ? 'border-t border-slate-100' : ''} hover:bg-slate-50 transition-colors`}>
+              {upcomingTasks.map((task, i) => (<div key={task.id} className={`flex items-center gap-3 px-4 py-3 ${i > 0 ? 'border-t border-slate-100' : ''} hover:bg-slate-50 transition-colors`}>
                   <div className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: priorityDotColor[task.priority] }}/>
                   <div className="flex-1 min-w-0">
                     <p className="text-sm font-medium text-slate-800 truncate">{task.title}</p>
@@ -232,28 +258,20 @@ export default function Dashboard({ navigate }) {
             <h3 className="font-semibold text-slate-900 font-display">Recent Activity</h3>
           </div>
           <Card padding={false} className="overflow-hidden">
-            {recentActivity.slice(0, 1).map((item, i) => (<div key={item.id} className={`flex items-start gap-3 px-4 py-3 ${i > 0 ? 'border-t border-slate-100' : ''}`}>
-                <Avatar student={item.student} size="sm"/>
-                <div className="flex-1 min-w-0">
-                  <p className="text-sm text-slate-700">
-                    <span className="font-medium">{item.student.name}</span>{' '}
-                    <span className="text-slate-500">{item.action}</span>
-                  </p>
-                  <p className="text-xs text-slate-400 mt-0.5">{item.timestamp}</p>
-                </div>
-                <div className="w-6 h-6 rounded-lg bg-slate-100 flex items-center justify-center shrink-0">
-                  {item.type === 'task' ? <CheckCircle className="w-3.5 h-3.5 text-slate-500"/> :
-                item.type === 'file' ? <FileText className="w-3.5 h-3.5 text-slate-500"/> :
-                    <MessageSquare className="w-3.5 h-3.5 text-slate-500"/>}
-                </div>
-              </div>))}
+            {recentActivity.length === 0 ? <p className="px-4 py-5 text-sm text-slate-500">No collaboration activity recorded yet.</p> : recentActivity.slice(0, 4).map((item, index) => <div key={item.id} className={`flex items-start gap-3 px-4 py-3 ${index > 0 ? 'border-t border-slate-100' : ''}`}>
+              <Avatar student={item.user} size="sm"/>
+              <div className="min-w-0 flex-1">
+                <p className="text-sm text-slate-700"><span className="font-medium">{item.user.name}</span> <span className="text-slate-500">{item.summary}</span></p>
+                <p className="mt-0.5 truncate text-xs text-slate-400">{item.collaborationTitle} · {new Date(item.createdAt).toLocaleString()}</p>
+              </div>
+            </div>)}
             <div className="border-t border-slate-100 px-4 py-3 flex items-center gap-3">
               <div className="w-8 h-8 rounded-full bg-red-50 flex items-center justify-center shrink-0">
                 <Bell className="w-4 h-4 text-red-500"/>
               </div>
               <div className="flex-1">
-                <p className="text-sm font-medium text-slate-800">3 new notifications</p>
-                <p className="text-xs text-slate-500">Help offers and task updates</p>
+                <p className="text-sm font-medium text-slate-800">{unreadNotifications} unread notification{unreadNotifications === 1 ? '' : 's'}</p>
+                <p className="text-xs text-slate-500">{unreadNotifications ? 'Join requests and collaboration updates' : 'You’re all caught up'}</p>
               </div>
               <button onClick={() => navigate('notifications')} className="text-xs text-indigo-600 font-medium hover:text-indigo-700">
                 View

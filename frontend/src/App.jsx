@@ -76,7 +76,7 @@ function AppInner() {
             case 'dashboard': return <Dashboard navigate={navigate}/>;
             case 'discover': return <DiscoverProblems navigate={navigate}/>;
             case 'problem-details': return <ProblemDetails navigate={navigate} context={context}/>;
-            case 'post-problem': return <PostProblem navigate={navigate}/>;
+            case 'post-problem': return <PostProblem navigate={navigate} context={context}/>;
             case 'find-collaborators': return <FindCollaborators navigate={navigate}/>;
             case 'profile': return <StudentProfile navigate={navigate} context={context}/>;
             case 'my-problems': return <MyProblems navigate={navigate}/>;

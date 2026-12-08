@@ -3,6 +3,7 @@ import { useAuth } from '../context/AuthContext';
 import BrandLogo from '../components/BrandLogo';
 import { ChevronRight, ChevronLeft, Check } from 'lucide-react';
 import { Button } from '../components/ui';
+import { apiRequest } from '../api';
 const allSkills = [
     'Python', 'JavaScript', 'React', 'Node.js', 'TypeScript',
     'Machine Learning', 'TensorFlow', 'PyTorch', 'NLP',
@@ -21,13 +22,14 @@ const allInterests = [
     'Game Development', 'Embedded Systems', 'Signal Processing',
 ];
 export default function Onboarding({ navigate }) {
-    const { updateUser } = useAuth();
+    const { user, updateUser } = useAuth();
     const [step, setStep] = useState(0);
     const [skills, setSkills] = useState([]);
     const [interests, setInterests] = useState([]);
     const [availability, setAvailability] = useState('available');
     const [bio, setBio] = useState('');
     const [loading, setLoading] = useState(false);
+    const [error, setError] = useState('');
     const steps = [
         { title: 'What are your skills?', subtitle: 'Select all that apply. These help us match you with relevant problems and collaborators.' },
         { title: 'What are you interested in?', subtitle: 'Choose your areas of academic and technical interest.' },
@@ -36,18 +38,30 @@ export default function Onboarding({ navigate }) {
     function toggle(set, setSet, val) {
         setSet(set.includes(val) ? set.filter(v => v !== val) : [...set, val]);
     }
-    function finish() {
+    async function finish() {
+        if (!user) {
+            setError('Sign in before completing your profile.');
+            return;
+        }
         setLoading(true);
-        setTimeout(() => {
-            updateUser({
+        setError('');
+        try {
+            const updatedUser = await apiRequest(`/users/${user.id}`, {
+                method: 'PATCH',
+                body: JSON.stringify({
                 skills,
                 interests,
-                availability: availability,
+                availability,
                 bio,
+                }),
             });
-            setLoading(false);
+            updateUser(updatedUser);
             navigate('dashboard');
-        }, 1000);
+        } catch (requestError) {
+            setError(requestError.message);
+        } finally {
+            setLoading(false);
+        }
     }
     return (<div className="min-h-screen bg-slate-50 flex flex-col items-center justify-center px-6 py-12">
       <div className="w-full max-w-2xl">
@@ -74,6 +88,7 @@ export default function Onboarding({ navigate }) {
           <p className="text-slate-500 text-sm">{steps[step].subtitle}</p>
         </div>
 
+        {error && <p role="alert" className="mb-4 rounded-lg bg-red-50 px-4 py-3 text-sm text-red-700">{error}</p>}
         <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-8">
           {step === 0 && (<div>
               <div className="flex items-center justify-between mb-4">

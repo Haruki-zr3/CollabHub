@@ -14,7 +14,7 @@ def _json_list(value):
 
 
 def user_dict(row):
-    return {
+    user = {
         "id": row[0], "name": row[1], "email": row[2], "branch": row[3],
         "year": row[4], "entryNumber": row[5], "bio": row[6],
         "skills": _json_list(row[7]), "interests": _json_list(row[8]),
@@ -22,6 +22,13 @@ def user_dict(row):
         "contributions": row[11], "problemsSolved": row[12],
         "collaborations": row[13], "tasksCompleted": row[14],
     }
+    if len(row) > 15:
+        user["github"] = row[15] or ""
+    if len(row) > 16:
+        user["linkedin"] = row[16] or ""
+    if len(row) > 17:
+        user["privacySettings"] = row[17] or {}
+    return user
 
 
 def student_from_row(row):
@@ -33,8 +40,12 @@ def student_from_row(row):
         "avatarColor": "#4F46E5",
         "department": "SMVDU",
         "location": "SMVDU",
-        "github": "",
-        "linkedin": "",
+        "github": user.get("github", ""),
+        "linkedin": user.get("linkedin", ""),
+        "privacySettings": user.get("privacySettings", {
+            "profileVisible": True, "showEmail": False, "showCGPA": True,
+            "allowMessages": True, "showActivity": True,
+        }),
     }
 
 

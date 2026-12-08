@@ -8,13 +8,13 @@ const navItems = [
     { id: 'discover', label: 'Discover Problems', icon: <Search />, group: 'main' },
     { id: 'my-problems', label: 'My Problems', icon: <FileText />, group: 'main' },
     { id: 'my-collaborations', label: 'Collaborations', icon: <Users />, group: 'work' },
-    { id: 'tasks', label: 'Tasks', icon: <CheckSquare />, badge: 3, group: 'work' },
+    { id: 'tasks', label: 'Tasks', icon: <CheckSquare />, group: 'work' },
     { id: 'messages', label: 'Messages', icon: <MessageSquare />, group: 'work' },
-    { id: 'notifications', label: 'Notifications', icon: <Bell />, badge: 3, group: 'work' },
+    { id: 'notifications', label: 'Notifications', icon: <Bell />, group: 'work' },
     { id: 'profile', label: 'My Profile', icon: <User />, group: 'account' },
     { id: 'settings', label: 'Settings', icon: <Settings />, group: 'account' },
 ];
-export default function Sidebar({ currentPage, navigate }) {
+export default function Sidebar({ currentPage, navigate, notificationCount = 0 }) {
     const { user, clearUser } = useAuth();
     const authStudent = user ? authUserToStudent(user) : null;
     const groups = [
@@ -61,8 +61,8 @@ export default function Sidebar({ currentPage, navigate }) {
                       {item.icon}
                     </span>
                     <span className="flex-1 text-left">{item.label}</span>
-                    {item.badge && !active && (<span className="text-xs bg-indigo-100 text-indigo-700 rounded-full px-1.5 py-0.5 font-semibold leading-none">
-                        {item.badge}
+                    {item.id === 'notifications' && notificationCount > 0 && !active && (<span className="text-xs bg-indigo-100 text-indigo-700 rounded-full px-1.5 py-0.5 font-semibold leading-none">
+                        {notificationCount}
                       </span>)}
                   </button>);
                 })}

@@ -2,6 +2,7 @@ from fastapi import APIRouter, HTTPException
 
 from database import db_cursor
 from models import student_from_row
+from routers.collaborations import record_activity
 from schemas import TaskCreate, TaskUpdate
 
 router = APIRouter(prefix="/tasks", tags=["tasks"])
@@ -79,6 +80,7 @@ def create_task(payload: TaskCreate, user_id: int):
                 VALUES (%s,'task','New task assigned','You have been assigned a new collaboration task.')""",
                 (payload.assigneeId,),
             )
+        record_activity(cursor, payload.collaborationId, user_id, "task", f"created task: {payload.title.strip()}")
         update_collaboration_progress(cursor, payload.collaborationId)
     return {"id": task_id, "message": "Task created."}
 
@@ -87,7 +89,7 @@ def create_task(payload: TaskCreate, user_id: int):
 def update_task(task_id: int, payload: TaskUpdate, user_id: int):
     with db_cursor() as cursor:
         cursor.execute(
-            """SELECT t.collaboration_id,c.lead_id,
+            """SELECT t.title,t.collaboration_id,c.lead_id,
               EXISTS (SELECT 1 FROM collaboration_members cm
                       WHERE cm.collaboration_id=c.id AND cm.user_id=%s)
               FROM tasks t JOIN collaborations c ON c.id=t.collaboration_id WHERE t.id=%s""",
@@ -96,9 +98,10 @@ def update_task(task_id: int, payload: TaskUpdate, user_id: int):
         task = cursor.fetchone()
         if not task:
             raise HTTPException(404, "Task not found.")
-        collaboration_id, lead_id, is_member = task
+        title, collaboration_id, lead_id, is_member = task
         if lead_id != user_id and not is_member:
             raise HTTPException(403, "You are not a member of this collaboration.")
         cursor.execute("UPDATE tasks SET status=%s WHERE id=%s", (payload.status, task_id))
+        record_activity(cursor, collaboration_id, user_id, "task", f"moved task {title} to {payload.status}")
         update_collaboration_progress(cursor, collaboration_id)
     return {"message": "Task updated."}

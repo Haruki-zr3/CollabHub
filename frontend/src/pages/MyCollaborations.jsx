@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { useAuth } from '../context/AuthContext';
-import { Avatar, AvatarGroup, Badge, Button, Card, ProgressBar, Tabs } from '../components/ui';
+import { AvatarGroup, Badge, Button, Card, ProgressBar, Tabs } from '../components/ui';
 import { Calendar, CheckSquare, Users, ArrowRight, Plus, Zap, Clock } from 'lucide-react';
 import { apiRequest, withUserId } from '../api';
 export default function MyCollaborations({ navigate }) {
@@ -8,36 +8,65 @@ export default function MyCollaborations({ navigate }) {
     const [tab, setTab] = useState('active');
     const [collaborationList, setCollaborationList] = useState([]);
     const [taskList, setTaskList] = useState([]);
+    const [loading, setLoading] = useState(true);
+    const [loadError, setLoadError] = useState('');
+    const [statusError, setStatusError] = useState('');
+    const [updatingId, setUpdatingId] = useState(null);
     const tabs = [
         { id: 'active', label: 'Active', count: collaborationList.filter(c => c.status === 'active').length },
         { id: 'completed', label: 'Completed', count: collaborationList.filter(c => c.status === 'completed').length },
         { id: 'paused', label: 'Paused', count: collaborationList.filter(c => c.status === 'paused').length },
     ];
     useEffect(() => {
-        if (!user) return;
+        if (!user) {
+            setLoading(false);
+            return;
+        }
+        let current = true;
         Promise.all([
             apiRequest(withUserId('/collaborations', user.id)),
             apiRequest(withUserId('/tasks', user.id)),
         ]).then(([collaborationData, tasks]) => {
+            if (!current) return;
             setCollaborationList(collaborationData.map(item => ({
                 ...item, title: item.problem.title, description: item.problem.description,
                 deadline: item.problem.deadline, lead: item.lead, members: item.members || [],
                 tasks: tasks.filter(task => String(task.collaborationId) === String(item.id)),
             })));
             setTaskList(tasks);
-        }).catch(() => {
-            setCollaborationList([]);
-            setTaskList([]);
+        }).catch(error => {
+            if (current) setLoadError(error.message);
+        }).finally(() => {
+            if (current) setLoading(false);
         });
+        return () => { current = false; };
     }, [user]);
+    async function changeStatus(collaboration, status) {
+        setUpdatingId(collaboration.id);
+        setStatusError('');
+        try {
+            await apiRequest(withUserId(`/collaborations/${collaboration.id}`, user.id), {
+                method: 'PATCH',
+                body: JSON.stringify({ status }),
+            });
+            setCollaborationList(items => items.map(item => item.id === collaboration.id ? { ...item, status } : item));
+        } catch (error) {
+            setStatusError(error.message);
+        } finally {
+            setUpdatingId(null);
+        }
+    }
     const completedCollaborations = collaborationList.filter(collab => collab.status === 'completed');
+    const activeCollaborations = collaborationList.filter(collab => collab.status === 'active');
+    const pausedCollaborations = collaborationList.filter(collab => collab.status === 'paused');
     const completedTasks = taskList.filter(task => task.status === 'completed').length;
     return (<div className="p-6 max-w-[1200px] mx-auto space-y-6">
       {/* Header */}
       <div className="flex items-center justify-between">
         <div>
-          <p className="text-sm text-slate-500">{collaborationList.filter(item => item.status === 'active').length} active, {completedCollaborations.length} completed</p>
+          <p className="text-sm text-slate-500">{activeCollaborations.length} active, {completedCollaborations.length} completed</p>
         </div>
+        {(loadError || statusError) && <p role="alert" className="rounded-lg bg-red-50 px-4 py-3 text-sm text-red-700">{loadError || statusError}</p>}
         <Button size="sm" icon={<Plus className="w-4 h-4"/>} onClick={() => navigate('discover')}>
           Find a Problem
         </Button>
@@ -46,10 +75,10 @@ export default function MyCollaborations({ navigate }) {
       {/* Overview stats */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
         {[
-            { label: 'Active Collaborations', value: collaborationList.filter(item => item.status === 'active').length, icon: <Users className="w-4 h-4"/>, color: 'bg-indigo-500' },
+            { label: 'Active Collaborations', value: activeCollaborations.length, icon: <Users className="w-4 h-4"/>, color: 'bg-indigo-500' },
             { label: 'Tasks Completed', value: completedTasks, icon: <CheckSquare className="w-4 h-4"/>, color: 'bg-emerald-500' },
             { label: 'Total Contributions', value: user?.contributions ?? 0, icon: <Zap className="w-4 h-4"/>, color: 'bg-amber-500' },
-            { label: 'Hours Contributed', value: '—', icon: <Clock className="w-4 h-4"/>, color: 'bg-violet-500' },
+            { label: 'Hours Contributed', value: 'Not tracked', icon: <Clock className="w-4 h-4"/>, color: 'bg-violet-500' },
         ].map(s => (<Card key={s.label} className="flex flex-col gap-3">
             <div className={`w-8 h-8 rounded-xl flex items-center justify-center ${s.color}`}>
               <span className="text-white w-4 h-4">{s.icon}</span>
@@ -65,8 +94,8 @@ export default function MyCollaborations({ navigate }) {
       <Tabs tabs={tabs} activeTab={tab} onChange={setTab} className="w-fit"/>
 
       {/* Active collaborations */}
-      {tab === 'active' && (<div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
-          {collaborationList.map(collab => {
+      {loading ? <p className="py-16 text-center text-sm text-slate-500">Loading collaborations…</p> : tab === 'active' && (<div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+          {activeCollaborations.length === 0 ? <p className="col-span-full py-16 text-center text-sm text-slate-500">No active collaborations yet.</p> : activeCollaborations.map(collab => {
                 const todoCount = collab.tasks.filter(t => t.status === 'todo').length;
                 const inProgressCount = collab.tasks.filter(t => t.status === 'in-progress').length;
                 const completedCount = collab.tasks.filter(t => t.status === 'completed').length;
@@ -78,7 +107,7 @@ export default function MyCollaborations({ navigate }) {
                       <Badge variant={collab.status === 'active' ? 'green' : 'amber'} dot>
                         {collab.status === 'active' ? 'Active' : 'Paused'}
                       </Badge>
-                      {collab.lead.id === '__me__' && (<Badge variant="indigo">Lead</Badge>)}
+                      {String(collab.lead.id) === String(user?.id) && (<Badge variant="indigo">Lead</Badge>)}
                     </div>
                     <h3 className="font-bold text-slate-900 font-display text-lg leading-snug">{collab.title}</h3>
                     <p className="text-sm text-slate-500 mt-1 line-clamp-2">{collab.description}</p>
@@ -121,13 +150,15 @@ export default function MyCollaborations({ navigate }) {
                     <Button size="xs" onClick={event => { event.stopPropagation(); navigate('workspace', { collaborationId: collab.id }); }} iconRight={<ArrowRight className="w-3 h-3"/>}>
                       Open
                     </Button>
+                    {String(collab.lead.id) === String(user?.id) && <Button size="xs" variant="outline" disabled={updatingId === collab.id} onClick={event => { event.stopPropagation(); changeStatus(collab, 'paused'); }}>Pause</Button>}
+                    {String(collab.lead.id) === String(user?.id) && collab.tasks.length > 0 && collab.tasks.every(task => task.status === 'completed') && <Button size="xs" variant="secondary" disabled={updatingId === collab.id} onClick={event => { event.stopPropagation(); changeStatus(collab, 'completed'); }}>Complete</Button>}
                   </div>
                 </div>
               </Card>);
             })}
         </div>)}
 
-      {tab === 'completed' && (<div className="space-y-4">
+      {!loading && tab === 'completed' && (<div className="space-y-4">
           {completedCollaborations.length === 0 ? (<div className="text-center py-20 text-slate-500">
               <p className="font-medium text-slate-700">No completed collaborations</p>
               <p className="text-sm mt-1">Completed collaborations will appear here.</p>
@@ -146,12 +177,18 @@ export default function MyCollaborations({ navigate }) {
             </Card>))}
         </div>)}
 
-      {tab === 'paused' && (<div className="text-center py-20 text-slate-500">
-          <div className="w-14 h-14 rounded-2xl bg-slate-100 flex items-center justify-center mx-auto mb-4 text-slate-400">
-            <Users className="w-7 h-7"/>
-          </div>
-          <p className="font-medium text-slate-700">No paused collaborations</p>
-          <p className="text-sm mt-1">All your collaborations are active.</p>
+      {!loading && tab === 'paused' && (<div className="space-y-3">
+          {pausedCollaborations.length === 0 ? <p className="py-16 text-center text-sm text-slate-500">No paused collaborations.</p> : pausedCollaborations.map(collab => <Card key={collab.id} className="flex items-center justify-between gap-4">
+            <div className="min-w-0">
+              <Badge variant="amber" dot>Paused</Badge>
+              <h3 className="mt-1 font-semibold text-slate-900">{collab.title}</h3>
+              <p className="text-sm text-slate-500 truncate">{collab.description}</p>
+            </div>
+            <div className="flex gap-2 shrink-0">
+              <Button size="sm" variant="outline" onClick={() => navigate('workspace', { collaborationId: collab.id })}>Open</Button>
+              {String(collab.lead.id) === String(user?.id) && <Button size="sm" disabled={updatingId === collab.id} onClick={() => changeStatus(collab, 'active')}>Resume</Button>}
+            </div>
+          </Card>)}
         </div>)}
     </div>);
 }

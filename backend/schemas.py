@@ -1,7 +1,7 @@
 from datetime import date
 from typing import Any, Literal
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, HttpUrl, field_validator
 
 
 class RegisterRequest(BaseModel):
@@ -19,20 +19,56 @@ class LoginRequest(BaseModel):
 
 
 class ProblemCreate(BaseModel):
-    title: str
-    description: str
-    branch: str
-    type: str = "project"
-    difficulty: str = "intermediate"
+    title: str = Field(min_length=1, max_length=255)
+    description: str = Field(min_length=1)
+    branch: str = Field(min_length=1)
+    type: Literal["academic", "technical", "project", "research"] = "project"
+    difficulty: Literal["beginner", "intermediate", "advanced"] = "intermediate"
     deadline: date
     collaboratorsNeeded: int = Field(default=1, ge=1, le=20)
     skills: list[str] = []
     tags: list[str] = []
     longDescription: str = ""
 
+    @field_validator("title", "description", "branch")
+    @classmethod
+    def required_text_must_not_be_blank(cls, value: str):
+        if not value.strip():
+            raise ValueError("This field cannot be blank.")
+        return value.strip()
 
-class CollaborationRequest(BaseModel):
-    message: str = ""
+class ProblemUpdate(BaseModel):
+    title: str | None = Field(default=None, min_length=1, max_length=255)
+    description: str | None = None
+    longDescription: str | None = None
+    branch: str | None = None
+    type: Literal["academic", "technical", "project", "research"] | None = None
+    difficulty: Literal["beginner", "intermediate", "advanced"] | None = None
+    deadline: date | None = None
+    collaboratorsNeeded: int | None = Field(default=None, ge=1, le=20)
+    skills: list[str] | None = None
+    tags: list[str] | None = None
+    status: Literal["open", "in-progress", "solved"] | None = None
+
+
+class CollaborationUpdate(BaseModel):
+    status: Literal["active", "paused", "completed"]
+
+
+class CollaborationJoinDecision(BaseModel):
+    status: Literal["accepted", "declined"]
+
+
+class CollaborationResourceCreate(BaseModel):
+    title: str = Field(min_length=1, max_length=255)
+    url: HttpUrl
+
+    @field_validator("title")
+    @classmethod
+    def title_must_not_be_blank(cls, value: str):
+        if not value.strip():
+            raise ValueError("Resource title cannot be blank.")
+        return value.strip()
 
 
 class TaskCreate(BaseModel):
@@ -57,11 +93,17 @@ class TaskUpdate(BaseModel):
 
 
 class UserUpdate(BaseModel):
+    name: str | None = Field(default=None, min_length=2, max_length=120)
+    branch: str | None = None
+    year: int | None = Field(default=None, ge=1, le=8)
     bio: str | None = None
     skills: list[str] | None = None
     interests: list[str] | None = None
     availability: str | None = None
-    cgpa: float | None = None
+    cgpa: float | None = Field(default=None, ge=0, le=10)
+    github: str | None = None
+    linkedin: str | None = None
+    privacySettings: dict[str, bool] | None = None
 
 
 def json_value(value: Any):

@@ -8,7 +8,7 @@ from schemas import LoginRequest, RegisterRequest
 from security import hash_password, verify_password
 
 router = APIRouter(prefix="/auth", tags=["auth"])
-USER_COLUMNS = "id, name, email, branch, year, entry_number, bio, skills, interests, availability, cgpa, contributions, problems_solved, collaborations, tasks_completed"
+USER_COLUMNS = "id, name, email, branch, year, entry_number, bio, skills, interests, availability, cgpa, contributions, problems_solved, collaborations, tasks_completed, github, linkedin, privacy_settings"
 
 
 @router.post("/register")

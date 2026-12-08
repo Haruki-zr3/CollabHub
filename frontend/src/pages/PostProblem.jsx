@@ -1,12 +1,14 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Button, Input, Textarea, Select } from '../components/ui';
 import { ArrowLeft, Plus, X, CheckCircle, Lightbulb } from 'lucide-react';
 import { apiRequest } from '../api';
 import { useAuth } from '../context/AuthContext';
 const allSkills = ['Python', 'JavaScript', 'React', 'Node.js', 'Machine Learning', 'TensorFlow', 'PyTorch', 'NLP', 'Computer Vision', 'Data Analysis', 'SQL', 'R', 'Arduino', 'IoT', 'MATLAB', 'ANSYS', 'SolidWorks', 'AutoCAD', 'C++', 'Java', 'Android', 'Flutter', 'AWS', 'Docker', 'Git', 'Signal Processing', 'UI/UX Design', 'Bioinformatics', 'HuggingFace', 'Embedded C'];
 const branches = ['Computer Science', 'Electronics & Communication', 'Electrical Engineering', 'Mechanical Engineering', 'Civil Engineering', 'Chemical Engineering', 'Data Science', 'Biotechnology', 'Physics', 'Mathematics', 'Cross-disciplinary'];
-export default function PostProblem({ navigate }) {
+export default function PostProblem({ navigate, context = {} }) {
     const { user } = useAuth();
+    const editingId = context.problemId;
+    const editing = Boolean(editingId);
     const [form, setForm] = useState({
         title: '',
         description: '',
@@ -15,6 +17,8 @@ export default function PostProblem({ navigate }) {
         difficulty: '',
         deadline: '',
         collaboratorsNeeded: '2',
+        longDescription: '',
+        status: 'open',
     });
     const [selectedSkills, setSelectedSkills] = useState([]);
     const [tags, setTags] = useState([]);
@@ -23,6 +27,32 @@ export default function PostProblem({ navigate }) {
     const [success, setSuccess] = useState(false);
     const [step, setStep] = useState(1);
     const [error, setError] = useState('');
+    const [loadingProblem, setLoadingProblem] = useState(editing);
+    useEffect(() => {
+        if (!editingId) return;
+        apiRequest(`/problems/${editingId}`)
+            .then(problem => {
+                if (String(problem.postedBy?.id) !== String(user?.id)) {
+                    setError('You can only edit problems you posted.');
+                    return;
+                }
+                setForm({
+                    title: problem.title,
+                    description: problem.description,
+                    branch: problem.branch,
+                    type: problem.type,
+                    difficulty: problem.difficulty,
+                    deadline: problem.deadline,
+                    collaboratorsNeeded: String(problem.collaboratorsNeeded),
+                    longDescription: problem.longDescription || problem.description,
+                    status: problem.status,
+                });
+                setSelectedSkills(problem.skills || []);
+                setTags(problem.tags || []);
+            })
+            .catch(requestError => setError(requestError.message))
+            .finally(() => setLoadingProblem(false));
+    }, [editingId, user?.id]);
     function set(k, v) { setForm(f => ({ ...f, [k]: v })); }
     function toggleSkill(s) { setSelectedSkills(ss => ss.includes(s) ? ss.filter(x => x !== s) : [...ss, s]); }
     function addTag() { if (tagInput.trim() && !tags.includes(tagInput.trim())) {
@@ -33,12 +63,15 @@ export default function PostProblem({ navigate }) {
         e.preventDefault();
         setLoading(true);
         setError('');
-        apiRequest(`/problems?user_id=${user.id}`, {
-            method: 'POST',
+        if (!form.title.trim() || !form.description.trim() || !form.branch || !form.type || !form.difficulty || !form.deadline) {
+            setError('Complete all required problem details before publishing.');
+            setLoading(false);
+            return;
+        }
+        apiRequest(editing ? `/problems/${editingId}?user_id=${user.id}` : `/problems?user_id=${user.id}`, {
+            method: editing ? 'PATCH' : 'POST',
             body: JSON.stringify({
                 ...form,
-                type: form.type || 'project',
-                difficulty: form.difficulty || 'intermediate',
                 collaboratorsNeeded: Number(form.collaboratorsNeeded),
                 skills: selectedSkills,
                 tags,
@@ -53,8 +86,8 @@ export default function PostProblem({ navigate }) {
         <div className="w-16 h-16 rounded-2xl bg-emerald-50 flex items-center justify-center mb-6">
           <CheckCircle className="w-8 h-8 text-emerald-500"/>
         </div>
-        <h2 className="text-2xl font-bold text-slate-900 font-display mb-2">Problem posted!</h2>
-        <p className="text-slate-500 mb-8">Your problem is now live. Collaborators matching your requirements will be notified.</p>
+        <h2 className="text-2xl font-bold text-slate-900 font-display mb-2">{editing ? 'Problem updated!' : 'Problem posted!'}</h2>
+        <p className="text-slate-500 mb-8">{editing ? 'Your changes have been saved.' : 'Your problem is now live.'}</p>
         <div className="flex gap-3">
           <Button variant="outline" onClick={() => navigate('my-problems')}>View My Problems</Button>
           <Button onClick={() => navigate('discover')}>Browse All Problems</Button>
@@ -62,7 +95,8 @@ export default function PostProblem({ navigate }) {
       </div>);
     }
     return (<div className="p-6 max-w-3xl mx-auto">
-      <button onClick={() => navigate('discover')} className="flex items-center gap-2 text-sm text-slate-500 hover:text-slate-900 transition-colors mb-6 group">
+      {loadingProblem && <p className="mb-4 text-sm text-slate-500">Loading problem…</p>}
+      <button onClick={() => navigate(editing ? 'my-problems' : 'discover')} className="flex items-center gap-2 text-sm text-slate-500 hover:text-slate-900 transition-colors mb-6 group">
         <ArrowLeft className="w-4 h-4 group-hover:-translate-x-0.5 transition-transform"/>
         Back
       </button>
@@ -95,11 +129,11 @@ export default function PostProblem({ navigate }) {
             <Textarea label="Description *" value={form.description} onChange={e => set('description', e.target.value)} rows={5} placeholder="Describe the problem, your approach, what kind of collaborators you need, and the expected outcome…" hint="Include: the problem context, your progress so far, what you need help with, and expected deliverables."/>
 
             <div className="grid grid-cols-2 gap-4">
-              <Select label="Branch / Domain *" value={form.branch} onChange={e => set('branch', e.target.value)}>
+              <Select label="Branch / Domain *" value={form.branch} onChange={e => set('branch', e.target.value)} required>
                 <option value="">Select branch</option>
                 {branches.map(b => <option key={b}>{b}</option>)}
               </Select>
-              <Select label="Problem type *" value={form.type} onChange={e => set('type', e.target.value)}>
+              <Select label="Problem type *" value={form.type} onChange={e => set('type', e.target.value)} required>
                 <option value="">Select type</option>
                 <option>academic</option>
                 <option>technical</option>
@@ -109,19 +143,19 @@ export default function PostProblem({ navigate }) {
             </div>
 
             <div className="grid grid-cols-2 gap-4">
-              <Select label="Difficulty level *" value={form.difficulty} onChange={e => set('difficulty', e.target.value)}>
+              <Select label="Difficulty level *" value={form.difficulty} onChange={e => set('difficulty', e.target.value)} required>
                 <option value="">Select difficulty</option>
                 <option>beginner</option>
                 <option>intermediate</option>
                 <option>advanced</option>
               </Select>
-              <Input label="Collaborators needed *" type="number" min="1" max="10" value={form.collaboratorsNeeded} onChange={e => set('collaboratorsNeeded', e.target.value)}/>
+              <Input label="Collaborators needed *" type="number" min="1" max="20" value={form.collaboratorsNeeded} onChange={e => set('collaboratorsNeeded', e.target.value)} required/>
             </div>
 
-            <Input label="Deadline *" type="date" value={form.deadline} onChange={e => set('deadline', e.target.value)} hint="When do you need this solved by?"/>
+            <Input label="Deadline *" type="date" value={form.deadline} onChange={e => set('deadline', e.target.value)} hint="When do you need this solved by?" required/>
 
             <div className="flex justify-end">
-              <Button onClick={() => setStep(2)} disabled={!form.title || !form.description}>
+              <Button type="button" onClick={() => setStep(2)} disabled={!form.title.trim() || !form.description.trim() || !form.branch || !form.type || !form.difficulty || !form.deadline}>
                 Next: Skills & Tags
               </Button>
             </div>
@@ -175,8 +209,8 @@ export default function PostProblem({ navigate }) {
             </div>
 
             <div className="flex justify-between">
-              <Button variant="ghost" onClick={() => setStep(1)}>Back</Button>
-              <Button onClick={() => setStep(3)}>Review & Post</Button>
+              <Button type="button" variant="ghost" onClick={() => setStep(1)}>Back</Button>
+              <Button type="button" onClick={() => setStep(3)}>Review & Post</Button>
             </div>
           </div>)}
 
@@ -221,9 +255,9 @@ export default function PostProblem({ navigate }) {
             </div>
 
             <div className="flex justify-between">
-              <Button variant="ghost" onClick={() => setStep(2)}>Back</Button>
+              <Button type="button" variant="ghost" onClick={() => setStep(2)}>Back</Button>
               <Button type="submit" loading={loading}>
-                Publish Problem
+                {editing ? 'Save Changes' : 'Publish Problem'}
               </Button>
             </div>
           </div>)}

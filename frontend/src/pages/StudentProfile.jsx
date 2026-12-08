@@ -1,24 +1,78 @@
-import React, { useState } from 'react';
-import { useAuth, authUserToStudent } from '../context/AuthContext';
-import { students, problems } from '../data/mockData';
-import { Avatar, Badge, Button, Card, ProgressBar, SkillTag, StatusDot, UnderlineTabs } from '../components/ui';
+import React, { useEffect, useState } from 'react';
+import { useAuth } from '../context/AuthContext';
+import { Avatar, Badge, Button, Card, SkillTag, StatusDot, UnderlineTabs } from '../components/ui';
 import { ArrowLeft, MessageSquare, UserPlus, Link2, GitBranch as GithubIcon, Mail, MapPin, GraduationCap, Star, Award, CheckCircle, Zap, Edit } from 'lucide-react';
+import { apiRequest } from '../api';
 export default function StudentProfile({ navigate, context }) {
     const { user } = useAuth();
-    const authStudent = user ? authUserToStudent(user) : null;
-    const isSelf = !context.studentId;
-    const student = isSelf
-        ? authStudent
-        : (students.find(s => s.id === context.studentId) ?? students[0]);
+    const isSelf = !context.studentId || String(context.studentId) === String(user?.id);
+    const targetId = isSelf ? user?.id : context.studentId;
+    const [student, setStudent] = useState(null);
+    const [problems, setProblems] = useState([]);
+    const [loading, setLoading] = useState(true);
+    const [error, setError] = useState('');
     const [tab, setTab] = useState('about');
     const [following, setFollowing] = useState(false);
+    const [followLoading, setFollowLoading] = useState(false);
+    useEffect(() => {
+        if (!targetId) {
+            setLoading(false);
+            return;
+        }
+        if (!isSelf && !user?.id) {
+            setError('Sign in to view another student profile.');
+            setLoading(false);
+            return;
+        }
+        let current = true;
+        Promise.all([
+            apiRequest(`/users/${targetId}`),
+            apiRequest('/problems'),
+            isSelf ? Promise.resolve({ following: false }) : apiRequest(`/users/${targetId}/follow?follower_id=${user.id}`),
+        ]).then(([profile, problemList, followState]) => {
+            if (!current) return;
+            if (!isSelf && profile.privacySettings?.profileVisible === false) {
+                setError('This student has made their profile private.');
+                setStudent(null);
+                return;
+            }
+            setStudent(profile);
+            setProblems(problemList.filter(problem => String(problem.postedBy?.id) === String(profile.id)));
+            setFollowing(followState.following);
+        }).catch(requestError => {
+            if (current) setError(requestError.message);
+        }).finally(() => {
+            if (current) setLoading(false);
+        });
+        return () => { current = false; };
+    }, [targetId, user?.id, isSelf]);
+
+    async function toggleFollow() {
+        if (!user || !student || followLoading) return;
+        setFollowLoading(true);
+        setError('');
+        try {
+            const result = await apiRequest(`/users/${student.id}/follow?follower_id=${user.id}`, {
+                method: following ? 'DELETE' : 'POST',
+            });
+            setFollowing(result.following);
+        } catch (requestError) {
+            setError(requestError.message);
+        } finally {
+            setFollowLoading(false);
+        }
+    }
+
+    if (loading) {
+        return <div className="p-6 text-center text-sm text-slate-500">Loading profile…</div>;
+    }
     if (!student) {
         return (<div className="p-6 text-center text-slate-500">
-        <p>Please sign in to view your profile.</p>
-        <Button className="mt-4" onClick={() => navigate('login')}>Sign in</Button>
+        <p>{error || (isSelf ? 'Please sign in to view your profile.' : 'Student profile not found.')}</p>
+        <Button className="mt-4" onClick={() => navigate(isSelf ? 'login' : 'find-collaborators')}>{isSelf ? 'Sign in' : 'Back to collaborators'}</Button>
       </div>);
     }
-    const userProblems = problems.filter(p => p.postedBy.id === student.id);
+    const userProblems = problems;
     const tabs = [
         { id: 'about', label: 'About' },
         { id: 'problems', label: 'Problems', count: userProblems.length },
@@ -30,8 +84,11 @@ export default function StudentProfile({ navigate, context }) {
     const hasBio = student.bio && student.bio.trim().length > 0;
     const hasGithub = !!student.github;
     const hasLinkedin = !!student.linkedin;
-    const cgpaDisplay = student.cgpa && student.cgpa > 0 ? student.cgpa.toFixed(1) : isSelf ? '—' : student.cgpa.toFixed(1);
+    const showEmail = isSelf || student.privacySettings?.showEmail === true;
+    const showCgpa = isSelf || student.privacySettings?.showCGPA !== false;
+    const cgpaDisplay = !showCgpa ? 'Private' : student.cgpa == null || student.cgpa === 0 ? '—' : Number(student.cgpa).toFixed(1);
     return (<div className="p-6 max-w-5xl mx-auto">
+      {error && <p role="alert" className="mb-4 rounded-lg bg-red-50 px-4 py-3 text-sm text-red-700">{error}</p>}
       {!isSelf && (<button onClick={() => navigate(context.returnPage || 'find-collaborators')} className="flex items-center gap-2 text-sm text-slate-500 hover:text-slate-900 mb-6 group">
           <ArrowLeft className="w-4 h-4 group-hover:-translate-x-0.5 transition-transform"/>
           Back
@@ -60,10 +117,10 @@ export default function StudentProfile({ navigate, context }) {
                     <MapPin className="w-4 h-4"/>
                     Shri Mata Vaishno Devi University
                   </span>
-                  <span className="flex items-center gap-1">
+                  {showEmail && <span className="flex items-center gap-1">
                     <Mail className="w-4 h-4"/>
                     {student.email}
-                  </span>
+                  </span>}
                 </div>
               </div>
 
@@ -74,7 +131,7 @@ export default function StudentProfile({ navigate, context }) {
                     <Button variant="outline" size="sm" icon={<MessageSquare className="w-4 h-4"/>} onClick={() => navigate('messages')}>
                       Message
                     </Button>
-                    <Button size="sm" icon={following ? <CheckCircle className="w-4 h-4"/> : <UserPlus className="w-4 h-4"/>} onClick={() => setFollowing(f => !f)}>
+                    <Button size="sm" loading={followLoading} icon={following ? <CheckCircle className="w-4 h-4"/> : <UserPlus className="w-4 h-4"/>} onClick={toggleFollow}>
                       {following ? 'Following' : 'Follow'}
                     </Button>
                   </>)}
@@ -121,10 +178,10 @@ export default function StudentProfile({ navigate, context }) {
 
         {/* Social links */}
         {(hasGithub || hasLinkedin) && (<div className="flex items-center gap-3 mt-4 pt-4 border-t border-slate-100">
-            {hasGithub && (<a href="#" className="flex items-center gap-2 text-sm text-slate-600 hover:text-slate-900 transition-colors">
+            {hasGithub && (<a href={/^https?:\/\//i.test(student.github) ? student.github : `https://github.com/${student.github}`} target="_blank" rel="noreferrer" className="flex items-center gap-2 text-sm text-slate-600 hover:text-slate-900 transition-colors">
                 <GithubIcon className="w-4 h-4"/> github.com/{student.github}
               </a>)}
-            {hasLinkedin && (<a href="#" className="flex items-center gap-2 text-sm text-slate-600 hover:text-blue-600 transition-colors">
+            {hasLinkedin && (<a href={/^https?:\/\//i.test(student.linkedin) ? student.linkedin : `https://www.linkedin.com/in/${student.linkedin}`} target="_blank" rel="noreferrer" className="flex items-center gap-2 text-sm text-slate-600 hover:text-blue-600 transition-colors">
                 <Link2 className="w-4 h-4"/> {student.linkedin}
               </a>)}
           </div>)}
@@ -147,19 +204,11 @@ export default function StudentProfile({ navigate, context }) {
                 </p>)}
             </Card>
             <Card>
-              <h3 className="font-semibold text-slate-900 font-display mb-3">Collaboration Preferences</h3>
+              <h3 className="font-semibold text-slate-900 font-display mb-3">Availability</h3>
               <div className="space-y-3">
                 <div className="flex items-center justify-between text-sm">
-                  <span className="text-slate-500">Availability</span>
+                  <span className="text-slate-500">Current status</span>
                   <StatusDot status={student.availability} showLabel/>
-                </div>
-                <div className="flex items-center justify-between text-sm">
-                  <span className="text-slate-500">Preferred collaboration type</span>
-                  <span className="text-slate-800">Research & Projects</span>
-                </div>
-                <div className="flex items-center justify-between text-sm">
-                  <span className="text-slate-500">Open to mentoring</span>
-                  <span className="text-slate-800">Yes</span>
                 </div>
               </div>
             </Card>
@@ -218,14 +267,8 @@ export default function StudentProfile({ navigate, context }) {
       {tab === 'skills' && (<div className="grid grid-cols-1 lg:grid-cols-2 gap-5 fade-in">
           <Card>
             <h3 className="font-semibold text-slate-900 font-display mb-4">Skills</h3>
-            {hasSkills ? (<div className="space-y-3">
-                {student.skills.map((skill, i) => (<div key={skill}>
-                    <div className="flex justify-between text-sm mb-1.5">
-                      <span className="text-slate-700 font-medium">{skill}</span>
-                      <span className="text-slate-400 text-xs">{70 + (i * 7) % 25}%</span>
-                    </div>
-                    <ProgressBar value={70 + (i * 7) % 25} color="bg-indigo-500" size="sm"/>
-                  </div>))}
+            {hasSkills ? (<div className="flex flex-wrap gap-2">
+                {student.skills.map((skill, i) => <SkillTag key={skill} skill={skill} index={i}/>)}
               </div>) : (<div className="py-6 text-center">
                 <p className="text-sm text-slate-400 italic">
                   {isSelf ? (<button onClick={() => navigate('settings')} className="hover:text-indigo-600 transition-colors">
@@ -251,7 +294,7 @@ export default function StudentProfile({ navigate, context }) {
       {tab === 'contributions' && (<div className="space-y-4 fade-in">
           <div className="grid grid-cols-3 gap-4">
             {[
-                { label: 'Tasks Completed', value: student.contributions, color: 'text-emerald-600', bg: 'bg-emerald-50' },
+                { label: 'Tasks Completed', value: student.tasksCompleted ?? 0, color: 'text-emerald-600', bg: 'bg-emerald-50' },
                 { label: 'Problems Solved', value: student.problemsSolved, color: 'text-indigo-600', bg: 'bg-indigo-50' },
                 { label: 'Total Collaborations', value: student.collaborations, color: 'text-violet-600', bg: 'bg-violet-50' },
             ].map(s => (<Card key={s.label} className={s.bg}>
@@ -259,24 +302,9 @@ export default function StudentProfile({ navigate, context }) {
                 <p className="text-sm text-slate-600 mt-1">{s.label}</p>
               </Card>))}
           </div>
-          {!isSelf && (<Card>
+          {!isSelf && student.privacySettings?.showActivity !== false && (<Card>
               <h3 className="font-semibold text-slate-900 font-display mb-4">Activity Timeline</h3>
-              <div className="space-y-3">
-                {[
-                    { action: 'Completed "Preprocess PlantVillage dataset"', project: 'CropScan AI', time: '2 hours ago', type: 'task' },
-                    { action: 'Joined collaboration "CampusWatt"', project: 'Campus Energy Monitor', time: 'Yesterday', type: 'collab' },
-                    { action: 'Posted problem "IoT Campus Energy Monitoring"', project: '', time: '3 days ago', type: 'problem' },
-                ].map((a, i) => (<div key={i} className="flex items-start gap-3">
-                    <div className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 ${a.type === 'task' ? 'bg-emerald-50 text-emerald-600' : a.type === 'collab' ? 'bg-indigo-50 text-indigo-600' : 'bg-violet-50 text-violet-600'}`}>
-                      <CheckCircle className="w-4 h-4"/>
-                    </div>
-                    <div>
-                      <p className="text-sm text-slate-800">{a.action}</p>
-                      {a.project && <p className="text-xs text-slate-500">{a.project}</p>}
-                      <p className="text-xs text-slate-400 mt-0.5">{a.time}</p>
-                    </div>
-                  </div>))}
-              </div>
+              <p className="text-sm text-slate-500">Recent activity is not available yet.</p>
             </Card>)}
           {isSelf && student.contributions === 0 && (<Card>
               <div className="py-8 text-center">
