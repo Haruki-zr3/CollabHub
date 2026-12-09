@@ -23,25 +23,50 @@ export default function ProblemDetails({ navigate, context }) {
             return;
         }
         let current = true;
-        Promise.all([
-            apiRequest(`/problems/${context.problemId}`),
-            apiRequest('/problems'),
-            userId ? apiRequest(withUserId(`/collaborations/problems/${context.problemId}/request`, userId)) : Promise.resolve(null),
-        ])
+        let latestLoad = 0;
+        const loadProblem = (includeDetail = true) => {
+            const loadId = ++latestLoad;
+            const allProblemsRequest = apiRequest('/problems', { cache: 'no-store' });
+            const selectedProblemRequest = includeDetail
+                ? apiRequest(`/problems/${context.problemId}`, { cache: 'no-store' })
+                : allProblemsRequest.then(problems =>
+                    problems.find(item => String(item.id) === String(context.problemId)));
+            return Promise.all([
+                selectedProblemRequest,
+                allProblemsRequest,
+                userId ? apiRequest(withUserId(`/collaborations/problems/${context.problemId}/request`, userId)) : Promise.resolve(null),
+            ])
             .then(([selected, allProblems, ownRequest]) => {
-                if (!current) return;
+                if (!current || loadId !== latestLoad) return;
+                if (!selected) {
+                    setError('Problem not found.');
+                    setProblem(null);
+                    return;
+                }
                 setProblem(selected);
                 setSimilarProblems(allProblems);
                 setRequestStatus(ownRequest?.status ?? null);
                 setCollaborationId(ownRequest?.collaborationId ?? null);
             })
             .catch(err => {
-                if (current) setError(err.message);
+                if (current && loadId === latestLoad) setError(err.message);
             })
             .finally(() => {
-                if (current) setLoading(false);
+                if (current && loadId === latestLoad) setLoading(false);
             });
-        return () => { current = false; };
+        };
+        const refreshProblem = () => {
+            setError('');
+            loadProblem(false);
+        };
+        loadProblem();
+        window.addEventListener('focus', refreshProblem);
+        window.addEventListener('collabhub:problems-updated', refreshProblem);
+        return () => {
+            current = false;
+            window.removeEventListener('focus', refreshProblem);
+            window.removeEventListener('collabhub:problems-updated', refreshProblem);
+        };
     }, [context.problemId, userId]);
     const [showModal, setShowModal] = useState(false);
     const [showRequestSent, setShowRequestSent] = useState(false);

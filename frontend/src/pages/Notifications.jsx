@@ -79,6 +79,9 @@ export default function Notifications({ navigate }) {
                 read: true,
                 actionData: { ...item.actionData, status: result.status, collaborationId: result.collaborationId },
             } : item));
+            if (result.status === 'accepted') {
+                window.dispatchEvent(new Event('collabhub:problems-updated'));
+            }
             window.dispatchEvent(new Event('collabhub:notifications-updated'));
         } catch (requestError) {
             setError(requestError.message);

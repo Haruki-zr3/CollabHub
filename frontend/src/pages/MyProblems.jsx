@@ -15,10 +15,32 @@ export default function MyProblems({ navigate }) {
             setLoading(false);
             return;
         }
-        apiRequest('/problems')
-            .then(allProblems => setMyProblems(allProblems.filter(problem => String(problem.postedBy?.id) === String(user.id))))
-            .catch(err => setError(err.message))
-            .finally(() => setLoading(false));
+        let current = true;
+        let latestRequest = 0;
+        const refreshProblems = () => {
+            const requestId = ++latestRequest;
+            apiRequest('/problems', { cache: 'no-store' })
+                .then(allProblems => {
+                    if (current && requestId === latestRequest) {
+                        setMyProblems(allProblems.filter(problem => String(problem.postedBy?.id) === String(user.id)));
+                        setError('');
+                    }
+                })
+                .catch(err => {
+                    if (current && requestId === latestRequest) setError(err.message);
+                })
+                .finally(() => {
+                    if (current && requestId === latestRequest) setLoading(false);
+                });
+        };
+        refreshProblems();
+        window.addEventListener('focus', refreshProblems);
+        window.addEventListener('collabhub:problems-updated', refreshProblems);
+        return () => {
+            current = false;
+            window.removeEventListener('focus', refreshProblems);
+            window.removeEventListener('collabhub:problems-updated', refreshProblems);
+        };
     }, [user]);
     async function deleteProblem(problemId) {
         if (!window.confirm('Delete this problem and its collaboration workspace? This cannot be undone.')) return;

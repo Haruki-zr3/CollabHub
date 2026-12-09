@@ -356,7 +356,15 @@ def decide_join_request(request_id: int, payload: CollaborationJoinDecision, use
                 VALUES (%s,%s,'lead'),(%s,%s,'member') ON CONFLICT DO NOTHING""",
                 (collaboration_id, owner_id, collaboration_id, requester_id),
             )
-            cursor.execute("UPDATE problems SET status='in-progress' WHERE id=%s", (problem_id,))
+            cursor.execute(
+                """UPDATE problems SET status='in-progress'
+                WHERE id=%s AND status='open'
+                  AND (SELECT COUNT(*) FROM collaboration_members cm
+                       JOIN collaborations c ON c.id=cm.collaboration_id
+                       WHERE c.problem_id=problems.id AND cm.user_id<>c.lead_id)
+                      >= collaborators_needed""",
+                (problem_id,),
+            )
             record_activity(cursor, collaboration_id, owner_id, "member", "accepted a collaboration request")
         cursor.execute(
             """UPDATE collaboration_join_requests SET status=%s,collaboration_id=%s,

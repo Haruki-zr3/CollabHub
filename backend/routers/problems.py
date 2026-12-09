@@ -13,8 +13,8 @@ def problem_query(extra=""):
     return f"""
     SELECT p.id,p.title,p.description,p.long_description,p.branch,p.problem_type,
       p.difficulty,p.deadline,p.collaborators_needed,
-      (SELECT COUNT(*) FROM collaboration_members cm JOIN collaborations c ON c.id=cm.collaboration_id
-       WHERE c.problem_id=p.id AND cm.user_id<>c.lead_id)::int AS collaborators_joined,
+      (SELECT COUNT(*) FROM collaboration_join_requests jr
+       WHERE jr.problem_id=p.id AND jr.status='accepted')::int AS collaborators_joined,
       p.status,p.skills,p.tags,p.views,p.requests,p.created_at,
       u.id,u.name,u.email,u.branch,u.year,u.entry_number,u.bio,u.skills,u.interests,
       u.availability,u.cgpa,u.contributions,u.problems_solved,u.collaborations,u.tasks_completed
